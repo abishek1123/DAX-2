@@ -1,6 +1,6 @@
 import { Save, ShieldCheck } from 'lucide-react'
-import { useState } from 'react'
-import { INTERESTS } from '../core/seed'
+import { useMemo, useState } from 'react'
+import { allInterests } from '../core/seed'
 import { useMe, useStore } from '../core/store'
 import type { Privacy } from '../core/types'
 import { Avatar, CBadge, toast } from '../shared/ui'
@@ -16,6 +16,7 @@ export function Profile() {
   const memberships = useStore((s) => s.memberships)
   const communities = useStore((s) => s.communities)
   const { updateProfile, setAlias } = useStore.getState()
+  const topics = useMemo(() => allInterests(communities), [communities])
   const [f, setF] = useState(() => ({ name: me?.name ?? '', nickname: me?.nickname ?? '', bio: me?.bio ?? '', interests: me?.interests ?? [], privacy: me?.privacy ?? 'friends' as Privacy, hue: me?.hue ?? 0 }))
   const [err, setErr] = useState('')
   if (!me) return null
@@ -41,7 +42,7 @@ export function Profile() {
         <label className="field"><span>Avatar colour</span><input type="range" min={0} max={359} value={f.hue} onChange={(e) => setF({ ...f, hue: Number(e.target.value) })} style={{ accentColor: 'var(--accent)' }} /></label>
         <label className="field"><span>About you</span><textarea className="textarea" value={f.bio} maxLength={280} onChange={(e) => setF({ ...f, bio: e.target.value })} /></label>
         <div className="field"><span>What you like</span>
-          <div className="chips">{INTERESTS.map((i) => <button key={i} className={'chip' + (f.interests.includes(i) ? ' on' : '')} onClick={() => setF({ ...f, interests: f.interests.includes(i) ? f.interests.filter((x) => x !== i) : [...f.interests, i] })}>{i}</button>)}</div>
+          <div className="chips">{topics.map((i) => <button key={i} className={'chip' + (f.interests.includes(i) ? ' on' : '')} onClick={() => setF({ ...f, interests: f.interests.includes(i) ? f.interests.filter((x) => x !== i) : [...f.interests, i] })}>{i}</button>)}</div>
         </div>
         {err && <div className="err">{err}</div>}
       </section>

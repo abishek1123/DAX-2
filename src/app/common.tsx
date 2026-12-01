@@ -1,11 +1,11 @@
 import {
-  Bell, CalendarDays, CheckSquare, Compass, FileText, Home, Info, LayoutGrid, LogOut, MessageSquare, Mic, MicOff, Moon, Newspaper,
+  BadgeCheck, Bell, Clock, ShieldCheck, CalendarDays, CheckSquare, Compass, FileText, Home, Info, LayoutGrid, LogOut, MessageSquare, Mic, MicOff, Moon, Newspaper,
   PhoneOff, Search, Settings2, Sun, User as UserIcon, UserPlus, Users, Volume2,
 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { usePrefs } from '../core/prefs'
 import { nameFor, useMe, useStore } from '../core/store'
-import type { ID, View } from '../core/types'
+import type { Community, ID, View } from '../core/types'
 import { timeAgo } from '../core/util'
 import { Avatar, CBadge, Confirm, useClickOutside } from '../shared/ui'
 
@@ -17,6 +17,8 @@ export const GLOBAL_NAV: NavItem[] = [
   { view: 'friends', label: 'Friends', icon: <UserPlus size={20} />, hint: 'Friends and direct messages' },
   { view: 'discover', label: 'Discover', icon: <Compass size={20} />, hint: 'Find clubs and hangouts' },
 ]
+
+export const ADMIN_NAV: NavItem = { view: 'review', label: 'Verification queue', icon: <ShieldCheck size={20} />, hint: 'Review clubs asking to be verified' }
 
 export const COMMUNITY_NAV: NavItem[] = [
   { view: 'c:about', label: 'About', icon: <Info size={18} />, hint: 'Overview of the community' },
@@ -30,7 +32,7 @@ export const COMMUNITY_NAV: NavItem[] = [
   { view: 'c:settings', label: 'Functions', icon: <Settings2 size={18} />, hint: 'Roles, permissions, channels and settings' },
 ]
 
-export const viewLabel = (v: View) => [...GLOBAL_NAV, ...COMMUNITY_NAV, { view: 'profile', label: 'Profile' } as NavItem].find((n) => n.view === v)?.label ?? ''
+export const viewLabel = (v: View) => [...GLOBAL_NAV, ...COMMUNITY_NAV, ADMIN_NAV, { view: 'profile', label: 'Profile' } as NavItem].find((n) => n.view === v)?.label ?? ''
 
 /** Display name as the signed-in user should see it, inside an optional community. */
 export function useName(userId: ID, cid?: ID | null) {
@@ -191,16 +193,54 @@ export function CallPill() {
 export function CommunityTitle() {
   const c = useStore((s) => s.communities.find((x) => x.id === s.communityId))
   const view = useStore((s) => s.view)
+  const domainId = useStore((s) => s.domainId)
+  const domain = c?.domains.find((d) => d.id === domainId)
   if (view.startsWith('c:') && c) {
     return (
       <div className="title">
         <CBadge c={c} size={36} />
         <div style={{ minWidth: 0 }}>
-          <h2>{c.name}</h2>
-          <div className="faint clip">{c.kind === 'club' ? 'Club' : 'Hangout'} · {viewLabel(view)}</div>
+          <h2 className="row" style={{ gap: 6 }}><span className="clip">{c.name}</span><VerifyBadge c={c} compact /></h2>
+          <div className="faint clip">{c.kind === 'club' ? 'Club' : 'Hangout'}{domain ? ` · ${domain.name}` : ''} · {viewLabel(view)}</div>
         </div>
       </div>
     )
   }
   return <div className="title"><h2>{viewLabel(view)}</h2></div>
+}
+
+/** Verified (by an institution), under review, or not verified. */
+export function VerifyBadge({ c, compact }: { c: Pick<Community, 'verification' | 'kind'>; compact?: boolean }) {
+  const v = c.verification
+  if (v.status === 'verified') {
+    return compact
+      ? <span className="vbadge" title={`Verified by ${v.institution}`} aria-label={`Verified by ${v.institution}`}><BadgeCheck size={16} /></span>
+      : <span className="tag verified"><BadgeCheck size={13} /> Verified · {v.institution}</span>
+  }
+  if (compact) return null
+  if (v.status === 'pending') return <span className="tag warn"><Clock size={12} /> Verification under review</span>
+  return <span className="tag">{c.kind === 'club' ? 'Not verified' : 'Community'}</span>
+}
+
+/** Shown on a community page while a domain is selected in the sidebar. */
+export function DomainBar() {
+  const c = useStore((s) => s.communities.find((x) => x.id === s.communityId))
+  const domainId = useStore((s) => s.domainId)
+  const memberships = useStore((s) => s.memberships)
+  const meId = useStore((s) => s.meId)
+  const { setDomain, toggleDomainMembership } = useStore.getState()
+  const d = c?.domains.find((x) => x.id === domainId)
+  if (!c || !d) return null
+  const people = memberships.filter((m) => m.communityId === c.id && m.domainIds.includes(d.id))
+  const mine = people.some((m) => m.userId === meId)
+  return (
+    <div className="domain-bar glass" style={{ borderLeft: `4px solid ${d.color}` }}>
+      <span className="dot" style={{ background: d.color, width: 10, height: 10 }} />
+      <strong>{d.name}</strong>
+      <span className="faint">{d.description || 'Domain'} · {people.length} {people.length === 1 ? 'person' : 'people'}</span>
+      <div className="grow" />
+      <button className={'btn sm' + (mine ? '' : ' primary')} onClick={() => toggleDomainMembership(c.id, d.id)}>{mine ? 'Leave domain' : 'Join domain'}</button>
+      <button className="btn sm ghost" onClick={() => setDomain(null)}>Show whole {c.kind === 'club' ? 'club' : 'community'}</button>
+    </div>
+  )
 }

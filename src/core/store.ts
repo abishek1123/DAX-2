@@ -2,9 +2,9 @@ import { create } from 'zustand'
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
 import { immer } from 'zustand/middleware/immer'
 import { defaultRoles } from './perms'
-import { makeSeed, type SeedState } from './seed'
+import { makeSeed, noVerification, type SeedState } from './seed'
 import type {
-  ChannelKind, ClubEvent, CommunityKind, Doc, ID, JoinPolicy, Perm, Post, Priority, Screen, Task, TaskStatus, User, View,
+  ChannelKind, ClubEvent, CommunityKind, Doc, FileRef, ID, JoinPolicy, Perm, Post, Priority, Screen, Task, TaskStatus, User, View,
 } from './types'
 import { emailOk, hashPass, inviteCode, nickOk, uid } from './util'
 
@@ -38,10 +38,12 @@ export interface UIState {
   view: View
   communityId: ID | null
   channelId: ID | null // selected text channel, or dm:<a>:<b>
-  pendingProfile: { name: string; nickname: string; email: string } | null
+  domainId: ID | null // domain filter inside the current community
+  welcomeDismissed: boolean
 }
 
 type Result = { ok: true } | { ok: false; error: string }
+export interface VerifyInput { institution: string; officialName: string; contact: string; note: string }
 
 export interface Store extends SeedState, UIState {
   call: CallState | null
@@ -52,12 +54,19 @@ export interface Store extends SeedState, UIState {
   // auth
   login: (idOrEmail: string, pass: string) => Promise<Result>
   register: (p: { name: string; nickname: string; email: string; pass: string }) => Promise<Result>
-  finishOnboarding: (p: { interests: string[]; languages: string[]; bio: string; age: number | null; gender: string; college: string; year: string }, join: ID[], create?: { name: string; kind: CommunityKind } | null) => void
+  finishOnboarding: (p: { interests: string[]; languages: string[]; bio: string }) => void
+  setDomain: (domainId: ID | null) => void
+  dismissWelcome: () => void
   logout: () => void
   resetDemo: () => void
   updateProfile: (patch: Partial<Pick<User, 'name' | 'nickname' | 'bio' | 'privacy' | 'interests' | 'hue' | 'languages' | 'age' | 'gender' | 'college' | 'year'>>) => Result
   // communities
-  createCommunity: (p: { name: string; kind: CommunityKind; tagline: string; tags: string[]; color: string; joinPolicy: JoinPolicy }) => ID
+  createCommunity: (p: { name: string; kind: CommunityKind; tagline: string; tags: string[]; color: string; joinPolicy: JoinPolicy; verify?: VerifyInput | null }) => ID
+  requestVerification: (cid: ID, v: VerifyInput) => Result
+  reviewVerification: (cid: ID, approve: boolean, reason?: string) => void
+  addDomain: (cid: ID, name: string, color: string, description: string) => Result
+  deleteDomain: (cid: ID, domainId: ID) => void
+  toggleDomainMembership: (cid: ID, domainId: ID) => void
   joinCommunity: (id: ID, note?: string) => 'joined' | 'requested' | 'already'
   joinByCode: (code: string) => { ok: boolean; message: string; id?: ID }
   leaveCommunity: (id: ID) => Result
@@ -71,11 +80,13 @@ export interface Store extends SeedState, UIState {
   togglePerm: (cid: ID, roleId: ID, perm: Perm) => void
   addRole: (cid: ID, name: string, color: string) => void
   deleteRole: (cid: ID, roleId: ID) => void
-  addChannel: (cid: ID, name: string, kind: ChannelKind) => void
+  addChannel: (cid: ID, name: string, kind: ChannelKind, domainId?: ID | null) => void
   deleteChannel: (cid: ID, channelId: ID) => void
   // tasks
-  addTask: (p: { communityId: ID; title: string; description?: string; priority?: Priority; assigneeIds?: ID[]; due?: string | null; labels?: string[]; status?: TaskStatus }) => ID
-  updateTask: (id: ID, patch: Partial<Pick<Task, 'title' | 'description' | 'priority' | 'assigneeIds' | 'due' | 'labels' | 'status'>>) => void
+  addTask: (p: { communityId: ID; title: string; description?: string; priority?: Priority; assigneeIds?: ID[]; due?: string | null; labels?: string[]; status?: TaskStatus; domainId?: ID | null; points?: number }) => ID
+  updateTask: (id: ID, patch: Partial<Pick<Task, 'title' | 'description' | 'priority' | 'assigneeIds' | 'due' | 'labels' | 'status' | 'domainId' | 'points'>>) => Result
+  submitTask: (taskId: ID, note: string, files: FileRef[]) => Result
+  reviewSubmission: (taskId: ID, submissionId: ID, approve: boolean, feedback: string) => void
   deleteTask: (id: ID) => void
   addChecklistItem: (taskId: ID, text: string) => void
   toggleChecklistItem: (taskId: ID, itemId: ID) => void
@@ -115,7 +126,7 @@ export interface Store extends SeedState, UIState {
   readNotice: (id: ID) => void
 }
 
-const initialUI: UIState = { screen: 'login', meId: null, view: 'home', communityId: null, channelId: null, pendingProfile: null }
+const initialUI: UIState = { screen: 'login', meId: null, view: 'home', communityId: null, channelId: null, domainId: null, welcomeDismissed: false }
 
 /* ---------- pure helpers usable from components ---------- */
 export function membership(s: SeedState, cid: ID, userId: ID | null) {
@@ -133,6 +144,17 @@ export function roleOf(s: SeedState, cid: ID, userId: ID | null) {
 export function can(s: SeedState, cid: ID | null, userId: ID | null, perm: Perm) {
   if (!cid) return false
   return !!roleOf(s, cid, userId)?.perms.includes(perm)
+}
+
+/** May this user approve work on a task and mark it done? */
+export const canReview = (s: SeedState, t: Task, userId: ID | null) => !!userId && (t.createdBy === userId || can(s, t.communityId, userId, 'manage_tasks'))
+
+export const pointsOf = (s: SeedState, userId: ID, cid?: ID | null) =>
+  s.awards.reduce((n, a) => (a.userId === userId && (!cid || a.communityId === cid) ? n + a.points : n), 0)
+
+export const levelOf = (points: number) => {
+  const level = Math.floor(points / 100) + 1
+  return { level, into: points % 100, next: 100 }
 }
 
 export const isHead = (s: SeedState, cid: ID, userId: ID | null) => roleOf(s, cid, userId)?.rank === 0
@@ -155,6 +177,22 @@ export function nameFor(s: SeedState, viewer: ID | null, target: ID, cid?: ID | 
 
 export const dmKey = (a: ID, b: ID) => 'dm:' + [a, b].sort().join(':')
 
+const trimV = (v: VerifyInput): VerifyInput => ({ institution: v.institution.trim().slice(0, 80), officialName: v.officialName.trim().slice(0, 80), contact: v.contact.trim().slice(0, 80), note: v.note.trim().slice(0, 300) })
+export const defaultPoints = (p: Priority) => (p === 'high' ? 30 : p === 'medium' ? 20 : 10)
+const clampPts = (n: number) => Math.max(0, Math.min(500, Math.round(Number.isFinite(n) ? n : 0)))
+
+/** Give each assignee the task's points, once per task. Nobody earns points by approving their own solo task without manage rights. */
+function award(s: SeedState, t: Task, approver: ID) {
+  if (s.awards.some((a) => a.taskId === t.id)) return
+  const selfOnly = t.assigneeIds.length === 1 && t.assigneeIds[0] === approver && !can(s, t.communityId, approver, 'manage_tasks')
+  if (selfOnly || t.points <= 0) return
+  const c = s.communities.find((x) => x.id === t.communityId)
+  for (const a of t.assigneeIds) {
+    s.awards.push({ id: uid('aw'), userId: a, communityId: t.communityId, taskId: t.id, points: t.points, at: Date.now() })
+    if (a !== approver) s.notices.unshift({ id: uid('n'), userId: a, text: `+${t.points} points: "${t.title}" was approved${c ? ' in ' + c.name : ''}`, at: Date.now(), read: false, link: { view: 'mytasks' } })
+  }
+}
+
 export const STORAGE_KEY = 'dax1-data'
 
 export const useStore = create<Store>()(
@@ -175,7 +213,7 @@ export const useStore = create<Store>()(
         go: (view, communityId) =>
           set((s) => {
             s.view = view
-            if (communityId !== undefined) s.communityId = communityId
+            if (communityId !== undefined && communityId !== s.communityId) { s.communityId = communityId; s.domainId = null }
             if (view.startsWith('c:') && s.communityId) {
               const c = s.communities.find((x) => x.id === s.communityId)
               const cur = c?.channels.find((ch) => ch.id === s.channelId)
@@ -226,27 +264,18 @@ export const useStore = create<Store>()(
           return { ok: true }
         },
 
-        finishOnboarding: (p, join, create) => {
-          const interests = p.interests
+        finishOnboarding: (p) => {
           set((s) => {
             const u = s.users.find((x) => x.id === s.meId)
             if (u) Object.assign(u, p)
-          })
-          for (const id of join) get().joinCommunity(id, 'Joined from onboarding')
-          let newId: ID | null = null
-          if (create && create.name.trim()) {
-            newId = get().createCommunity({
-              name: create.name.trim(), kind: create.kind, tagline: create.kind === 'club' ? 'A new club on dax' : 'A new hangout', tags: interests.slice(0, 3),
-              color: ['#4f8cff', '#f472b6', '#22c55e', '#f5b544', '#a78bfa', '#14b8a6'][Math.floor(Math.random() * 6)]!,
-              joinPolicy: create.kind === 'club' ? 'approval' : 'open',
-            })
-          }
-          set((s) => {
             s.screen = 'app'
-            s.view = newId ? 'c:about' : 'home'
-            s.communityId = newId
+            s.view = 'home'
+            s.communityId = null
+            s.welcomeDismissed = false
           })
         },
+        setDomain: (domainId) => set((s) => { s.domainId = domainId }),
+        dismissWelcome: () => set((s) => { s.welcomeDismissed = true }),
 
         logout: () => set((s) => { Object.assign(s, initialUI); s.call = null }),
 
@@ -269,7 +298,8 @@ export const useStore = create<Store>()(
           set((s) => {
             s.communities.push({
               id, name: p.name.trim(), kind: p.kind, tagline: p.tagline.trim(), description: '', tags: p.tags, color: p.color,
-              joinPolicy: p.joinPolicy, inviteCode: inviteCode(), roles: defaultRoles(p.kind), folders: ['General'], createdBy: s.meId!, createdAt: Date.now(),
+              joinPolicy: p.joinPolicy, inviteCode: inviteCode(), roles: defaultRoles(p.kind), folders: ['General'], createdBy: s.meId!, createdAt: Date.now(), domains: [],
+              verification: p.verify ? { ...noVerification(), ...trimV(p.verify), status: 'pending', requestedAt: Date.now() } : noVerification(),
               channels: [
                 { id: id + '-ann', name: 'announcements', kind: 'text', topic: 'Only heads and core can post here', headsOnly: true },
                 { id: id + '-gen', name: 'general', kind: 'text', topic: 'Say hi' },
@@ -277,11 +307,61 @@ export const useStore = create<Store>()(
               ],
             })
             const meU = s.users.find((u) => u.id === s.meId)!
-            s.memberships.push({ communityId: id, userId: s.meId!, roleId: 'head', alias: meU.nickname, joinedAt: Date.now() })
+            s.memberships.push({ communityId: id, userId: s.meId!, roleId: 'head', alias: meU.nickname, domainIds: [], joinedAt: Date.now() })
             s.posts.unshift({ id: uid('p'), communityId: id, authorId: s.meId!, kind: 'announcement', text: `Welcome to ${p.name.trim()}! Share the invite code with your people to get started.`, at: Date.now(), likes: [], comments: [], pinned: true })
           })
           return id
         },
+
+        requestVerification: (cid, v) => {
+          const t = trimV(v)
+          if (t.institution.length < 3) return { ok: false, error: 'Enter the institution, e.g. VIT Vellore.' }
+          if (t.officialName.length < 3) return { ok: false, error: 'Enter the club\'s official name at that institution.' }
+          if (!isHead(get(), cid, me())) return { ok: false, error: 'Only a head can ask for verification.' }
+          set((s) => {
+            const c = s.communities.find((x) => x.id === cid)!
+            c.verification = { ...noVerification(), ...t, status: 'pending', requestedAt: Date.now() }
+          })
+          return { ok: true }
+        },
+        reviewVerification: (cid, approve, reason = '') =>
+          set((s) => {
+            const meU = s.users.find((u) => u.id === s.meId)
+            const c = s.communities.find((x) => x.id === cid)
+            if (!meU?.isAdmin || !c || c.verification.status !== 'pending') return
+            c.verification.status = approve ? 'verified' : 'rejected'
+            c.verification.reviewedAt = Date.now()
+            c.verification.reason = reason.trim()
+            for (const m of s.memberships.filter((x) => x.communityId === cid && x.roleId === 'head')) {
+              notify(s, m.userId, approve ? `${c.name} is now verified by ${c.verification.institution}` : `Verification for ${c.name} was not approved${reason.trim() ? ': ' + reason.trim() : ''}`, { communityId: cid, view: 'c:settings' })
+            }
+          }),
+        addDomain: (cid, name, color, description) => {
+          const n = name.trim()
+          if (!can(get(), cid, me(), 'manage_channels')) return { ok: false, error: 'You cannot manage domains here.' }
+          if (n.length < 2) return { ok: false, error: 'Give the domain a name.' }
+          const c = get().communities.find((x) => x.id === cid)!
+          if (c.domains.some((d) => d.name.toLowerCase() === n.toLowerCase())) return { ok: false, error: 'That domain already exists.' }
+          set((s) => { s.communities.find((x) => x.id === cid)!.domains.push({ id: uid('dm'), name: n.slice(0, 24), color, description: description.trim().slice(0, 120) }) })
+          return { ok: true }
+        },
+        deleteDomain: (cid, domainId) =>
+          set((s) => {
+            if (!can(s, cid, s.meId, 'manage_channels')) return
+            const c = s.communities.find((x) => x.id === cid)!
+            c.domains = c.domains.filter((d) => d.id !== domainId)
+            for (const ch of c.channels) if (ch.domainId === domainId) ch.domainId = null
+            for (const t of s.tasks) if (t.communityId === cid && t.domainId === domainId) t.domainId = null
+            for (const d of s.docs) if (d.communityId === cid && d.domainId === domainId) d.domainId = null
+            for (const m of s.memberships) if (m.communityId === cid) m.domainIds = m.domainIds.filter((x) => x !== domainId)
+            if (s.domainId === domainId) s.domainId = null
+          }),
+        toggleDomainMembership: (cid, domainId) =>
+          set((s) => {
+            const m = membership(s, cid, s.meId)
+            if (!m) return
+            m.domainIds = m.domainIds.includes(domainId) ? m.domainIds.filter((x) => x !== domainId) : [...m.domainIds, domainId]
+          }),
 
         joinCommunity: (id, note = '') => {
           const s0 = get()
@@ -292,7 +372,7 @@ export const useStore = create<Store>()(
           if (c.joinPolicy === 'open') {
             set((s) => {
               const u = s.users.find((x) => x.id === meId)!
-              s.memberships.push({ communityId: id, userId: meId, roleId: 'member', alias: u.nickname, joinedAt: Date.now() })
+              s.memberships.push({ communityId: id, userId: meId, roleId: 'member', alias: u.nickname, domainIds: [], joinedAt: Date.now() })
             })
             return 'joined'
           }
@@ -314,7 +394,7 @@ export const useStore = create<Store>()(
           // an invite code skips approval
           set((s) => {
             const u = s.users.find((x) => x.id === s.meId)!
-            s.memberships.push({ communityId: c.id, userId: s.meId!, roleId: 'member', alias: u.nickname, joinedAt: Date.now() })
+            s.memberships.push({ communityId: c.id, userId: s.meId!, roleId: 'member', alias: u.nickname, domainIds: [], joinedAt: Date.now() })
             s.joinRequests = s.joinRequests.filter((r) => !(r.communityId === c.id && r.userId === s.meId))
           })
           return { ok: true, message: `You joined ${c.name}.`, id: c.id }
@@ -349,7 +429,7 @@ export const useStore = create<Store>()(
             const r = s.joinRequests.find((x) => x.id === reqId)
             if (!r || !can(s, r.communityId, s.meId, 'approve_members')) return
             const u = s.users.find((x) => x.id === r.userId)!
-            if (!membership(s, r.communityId, r.userId)) s.memberships.push({ communityId: r.communityId, userId: r.userId, roleId: 'member', alias: u.nickname, joinedAt: Date.now() })
+            if (!membership(s, r.communityId, r.userId)) s.memberships.push({ communityId: r.communityId, userId: r.userId, roleId: 'member', alias: u.nickname, domainIds: [], joinedAt: Date.now() })
             s.joinRequests = s.joinRequests.filter((x) => x.id !== reqId)
             const c = s.communities.find((x) => x.id === r.communityId)!
             notify(s, r.userId, `You were accepted into ${c.name}`, { communityId: c.id, view: 'c:about' })
@@ -417,13 +497,13 @@ export const useStore = create<Store>()(
             c.roles = c.roles.filter((x) => x.id !== roleId)
           }),
 
-        addChannel: (cid, name, kind) =>
+        addChannel: (cid, name, kind, domainId = null) =>
           set((s) => {
             if (!can(s, cid, s.meId, 'manage_channels')) return
             const clean = kind === 'text' ? name.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') : name.trim()
             if (!clean) return
             const id = uid(cid + '-ch')
-            s.communities.find((c) => c.id === cid)!.channels.push({ id, name: clean.slice(0, 30), kind })
+            s.communities.find((c) => c.id === cid)!.channels.push({ id, name: clean.slice(0, 30), kind, domainId })
             if (kind === 'text') s.channelId = id
           }),
         deleteChannel: (cid, channelId) =>
@@ -445,27 +525,73 @@ export const useStore = create<Store>()(
             s.tasks.unshift({
               id, communityId: p.communityId, title: p.title.trim(), description: p.description?.trim() ?? '', status: p.status ?? 'todo', priority: p.priority ?? 'medium',
               assigneeIds: assignees, createdBy: meId, due: p.due ?? null, labels: p.labels ?? [], checklist: [], comments: [], createdAt: Date.now(),
+              domainId: p.domainId ?? null, points: clampPts(p.points ?? defaultPoints(p.priority ?? 'medium')), submissions: [],
             })
             const c = s.communities.find((x) => x.id === p.communityId)!
             for (const a of assignees) if (a !== meId) notify(s, a, `${nm(s, meId, c.id)} assigned you "${p.title.trim()}" in ${c.name}`, { communityId: c.id, view: 'c:tasks' })
           })
           return id
         },
-        updateTask: (id, patch) =>
+        updateTask: (id, patch) => {
+          const s0 = get()
+          const t0 = s0.tasks.find((x) => x.id === id)
+          if (!t0) return { ok: false, error: 'Task not found' }
+          const meId = s0.meId!
+          const mine = t0.assigneeIds.includes(meId) || t0.createdBy === meId
+          const manage = can(s0, t0.communityId, meId, 'manage_tasks')
+          if (!mine && !manage) return { ok: false, error: 'You can only change your own tasks.' }
+          if (patch.status === 'done' && t0.status !== 'done' && !canReview(s0, t0, meId)) return { ok: false, error: 'Submit your work instead. The person who set the task marks it done.' }
+          if (patch.status && patch.status !== 'done' && t0.status === 'done' && !canReview(s0, t0, meId)) return { ok: false, error: 'Only the person who set the task can reopen it.' }
           set((s) => {
-            const t = s.tasks.find((x) => x.id === id)
-            if (!t) return
-            const meId = s.meId!
-            const mine = t.assigneeIds.includes(meId) || t.createdBy === meId
-            const manage = can(s, t.communityId, meId, 'manage_tasks')
-            if (!mine && !manage) return
-            if (patch.assigneeIds && !can(s, t.communityId, meId, 'assign_tasks')) delete patch.assigneeIds
-            if (patch.assigneeIds) {
-              const added = patch.assigneeIds.filter((a) => !t.assigneeIds.includes(a))
+            const t = s.tasks.find((x) => x.id === id)!
+            const p = { ...patch }
+            if ((p.assigneeIds || p.points !== undefined) && !can(s, t.communityId, meId, 'assign_tasks')) { delete p.assigneeIds; delete p.points }
+            if (p.points !== undefined) p.points = clampPts(p.points)
+            if (p.assigneeIds) {
+              const added = p.assigneeIds.filter((a) => !t.assigneeIds.includes(a))
               const c = s.communities.find((x) => x.id === t.communityId)!
               for (const a of added) if (a !== meId) notify(s, a, `${nm(s, meId, c.id)} assigned you "${t.title}" in ${c.name}`, { communityId: c.id, view: 'c:tasks' })
             }
-            Object.assign(t, patch)
+            const becameDone = p.status === 'done' && t.status !== 'done'
+            Object.assign(t, p)
+            if (becameDone) award(s, t, meId)
+          })
+          return { ok: true }
+        },
+        submitTask: (taskId, note, files) => {
+          const s0 = get()
+          const t = s0.tasks.find((x) => x.id === taskId)
+          if (!t) return { ok: false, error: 'Task not found' }
+          if (!t.assigneeIds.includes(s0.meId!)) return { ok: false, error: 'Only people assigned to this task can submit work.' }
+          if (t.status === 'done') return { ok: false, error: 'This task is already done.' }
+          if (!note.trim() && files.length === 0) return { ok: false, error: 'Add a note or a file.' }
+          set((s) => {
+            const tk = s.tasks.find((x) => x.id === taskId)!
+            tk.submissions.push({ id: uid('sub'), userId: s.meId!, note: note.trim(), files, at: Date.now(), status: 'pending', feedback: '', reviewedBy: null })
+            tk.status = 'review'
+            const c = s.communities.find((x) => x.id === tk.communityId)!
+            const reviewers = new Set([tk.createdBy, ...s.memberships.filter((m) => m.communityId === c.id && can(s, c.id, m.userId, 'manage_tasks')).map((m) => m.userId)])
+            for (const r of reviewers) if (r !== s.meId) notify(s, r, `${nm(s, s.meId!, c.id)} submitted work on "${tk.title}"`, { communityId: c.id, view: 'c:tasks' })
+          })
+          return { ok: true }
+        },
+        reviewSubmission: (taskId, submissionId, approve, feedback) =>
+          set((s) => {
+            const t = s.tasks.find((x) => x.id === taskId)
+            const sub = t?.submissions.find((x) => x.id === submissionId)
+            if (!t || !sub || sub.status !== 'pending' || !canReview(s, t, s.meId)) return
+            sub.status = approve ? 'approved' : 'changes'
+            sub.feedback = feedback.trim()
+            sub.reviewedBy = s.meId
+            const c = s.communities.find((x) => x.id === t.communityId)!
+            if (approve) {
+              const wasDone = t.status === 'done'
+              t.status = 'done'
+              if (!wasDone) award(s, t, s.meId!)
+            } else {
+              t.status = 'doing'
+              notify(s, sub.userId, `Changes requested on "${t.title}"${sub.feedback ? ': ' + sub.feedback : ''}`, { communityId: c.id, view: 'c:tasks' })
+            }
           }),
         deleteTask: (id) =>
           set((s) => {
@@ -663,7 +789,9 @@ export const useStore = create<Store>()(
     }),
     {
       name: STORAGE_KEY,
-      version: 1,
+      version: 2,
+      // older saved data lacks domains, points and verification, so start fresh from the sample data
+      migrate: () => ({ ...makeSeed(), ...initialUI }) as unknown as Store,
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => {
         // functions and the live call are not saved

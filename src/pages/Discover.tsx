@@ -1,6 +1,7 @@
-import { KeyRound, Plus, Search, Users } from 'lucide-react'
+import { BadgeCheck, KeyRound, Plus, Search, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { INTERESTS } from '../core/seed'
+import { VerifyBadge } from '../app/common'
+import { allInterests } from '../core/seed'
 import { useMe, useStore } from '../core/store'
 import type { CommunityKind, JoinPolicy } from '../core/types'
 import { CBadge, Empty, Modal, toast } from '../shared/ui'
@@ -11,12 +12,27 @@ export function CreateCommunityModal({ onClose }: { onClose: () => void }) {
   const me = useMe()
   const create = useStore((s) => s.createCommunity)
   const go = useStore((s) => s.go)
+  const communities = useStore((s) => s.communities)
+  const topics = useMemo(() => allInterests(communities), [communities])
   const [f, setF] = useState({ name: '', kind: 'club' as CommunityKind, tagline: '', color: COLORS[0]!, joinPolicy: 'approval' as JoinPolicy, tags: me?.interests.slice(0, 2) ?? [] })
+  const [verify, setVerify] = useState(false)
+  const [v, setV] = useState({ institution: '', officialName: '', contact: '', note: '' })
+  const [newTopic, setNewTopic] = useState('')
   const [err, setErr] = useState('')
+  const addTopic = () => {
+    const t = newTopic.trim().slice(0, 24)
+    if (!t) return
+    const existing = topics.find((x) => x.toLowerCase() === t.toLowerCase())
+    const name = existing ?? t
+    if (!f.tags.includes(name)) setF({ ...f, tags: [...f.tags, name].slice(0, 5) })
+    setNewTopic('')
+  }
   const save = () => {
     if (f.name.trim().length < 3) return setErr('Name needs at least 3 characters.')
-    const id = create({ ...f, tagline: f.tagline || (f.kind === 'club' ? 'A new club on dax' : 'A new hangout') })
-    toast(`${f.name.trim()} is ready. You are the head.`)
+    if (verify && v.institution.trim().length < 3) return setErr('Enter the institution that recognises this club, e.g. VIT Vellore.')
+    if (verify && v.officialName.trim().length < 3) return setErr('Enter the club\'s official name at that institution.')
+    const id = create({ ...f, tagline: f.tagline || (f.kind === 'club' ? 'A new club on dax' : 'A new hangout'), verify: verify ? v : null })
+    toast(verify ? `${f.name.trim()} is ready. Verification is now under review.` : `${f.name.trim()} is ready. You are the head.`)
     go('c:about', id)
     onClose()
   }
@@ -28,8 +44,12 @@ export function CreateCommunityModal({ onClose }: { onClose: () => void }) {
       </div>
       <label className="field"><span>Name</span><input id="create-name" className="input" autoFocus value={f.name} onChange={(e) => { setF({ ...f, name: e.target.value }); setErr('') }} maxLength={40} placeholder="e.g. Drone Racing Club" /></label>
       <label className="field"><span>One line about it</span><input className="input" value={f.tagline} onChange={(e) => setF({ ...f, tagline: e.target.value })} maxLength={80} placeholder="What is it for?" /></label>
-      <div className="field"><span>Topics</span>
-        <div className="chips">{INTERESTS.map((i) => <button key={i} className={'chip' + (f.tags.includes(i) ? ' on' : '')} onClick={() => setF({ ...f, tags: f.tags.includes(i) ? f.tags.filter((x) => x !== i) : [...f.tags, i].slice(0, 4) })}>{i}</button>)}</div>
+      <div className="field"><span>Topics <span className="faint">(up to 5; a new topic is added to everyone's interest list)</span></span>
+        <div className="chips">{[...new Set([...topics, ...f.tags])].map((i) => <button key={i} className={'chip' + (f.tags.includes(i) ? ' on' : '')} onClick={() => setF({ ...f, tags: f.tags.includes(i) ? f.tags.filter((x) => x !== i) : [...f.tags, i].slice(0, 5) })}>{i}</button>)}</div>
+        <div className="row">
+          <input className="input sm" style={{ maxWidth: 240 }} value={newTopic} onChange={(e) => setNewTopic(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTopic() } }} placeholder="New topic, e.g. Drones" aria-label="New topic" />
+          <button type="button" className="btn sm" onClick={addTopic} disabled={!newTopic.trim()}><Plus size={14} /> Add topic</button>
+        </div>
       </div>
       <div className="field"><span>Colour</span>
         <div className="row wrap">{COLORS.map((c) => <button key={c} aria-label={'Colour ' + c} aria-pressed={f.color === c} onClick={() => setF({ ...f, color: c })} style={{ width: 32, height: 32, borderRadius: 10, background: c, border: f.color === c ? '3px solid var(--ink)' : '1px solid var(--line)' }} />)}</div>
@@ -39,6 +59,20 @@ export function CreateCommunityModal({ onClose }: { onClose: () => void }) {
           <button className={'chip' + (f.joinPolicy === 'approval' ? ' on' : '')} onClick={() => setF({ ...f, joinPolicy: 'approval' })}>Heads approve each request</button>
           <button className={'chip' + (f.joinPolicy === 'open' ? ' on' : '')} onClick={() => setF({ ...f, joinPolicy: 'open' })}>Anyone can join</button>
         </div>
+      </div>
+      <div className="glass-soft" style={{ padding: 14, display: 'grid', gap: 12 }}>
+        <label className="row" style={{ gap: 10, cursor: 'pointer' }}>
+          <input type="checkbox" id="create-verify" checked={verify} onChange={(e) => setVerify(e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--accent)' }} />
+          <span><strong><BadgeCheck size={15} style={{ verticalAlign: -2 }} /> This is an official club of an institution</strong><br /><span className="faint">The dax team checks it, then it gets a Verified badge so people know it is real.</span></span>
+        </label>
+        {verify && (
+          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+            <label className="field"><span>Institution</span><input id="verify-inst" className="input sm" value={v.institution} onChange={(e) => { setV({ ...v, institution: e.target.value }); setErr('') }} placeholder="e.g. VIT Vellore" maxLength={80} /></label>
+            <label className="field"><span>Official club name</span><input id="verify-club" className="input sm" value={v.officialName} onChange={(e) => { setV({ ...v, officialName: e.target.value }); setErr('') }} placeholder="As the institution lists it" maxLength={80} /></label>
+            <label className="field"><span>Your role or contact <span className="faint">(optional)</span></span><input className="input sm" value={v.contact} onChange={(e) => setV({ ...v, contact: e.target.value })} placeholder="e.g. President, faculty coordinator's email" maxLength={80} /></label>
+            <label className="field"><span>Anything that helps us check <span className="faint">(optional)</span></span><input className="input sm" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="e.g. listed on the student welfare page" maxLength={300} /></label>
+          </div>
+        )}
       </div>
       {err && <div className="err">{err}</div>}
     </Modal>
@@ -51,14 +85,15 @@ export function Discover() {
   const me = s.users.find((u) => u.id === meId)
   const [q, setQ] = useState('')
   const [tag, setTag] = useState<string | null>(null)
-  const [kind, setKind] = useState<'all' | CommunityKind>('all')
+  const [kind, setKind] = useState<'all' | CommunityKind | 'verified'>('all')
+  const topics = useMemo(() => allInterests(s.communities), [s.communities])
   const [code, setCode] = useState('')
   const [creating, setCreating] = useState(false)
   const list = useMemo(() => {
     const t = q.trim().toLowerCase()
     const score = (tags: string[]) => tags.filter((x) => me?.interests.includes(x)).length
     return s.communities
-      .filter((c) => (kind === 'all' || c.kind === kind) && (!tag || c.tags.includes(tag)) && (!t || c.name.toLowerCase().includes(t) || c.tagline.toLowerCase().includes(t)))
+      .filter((c) => (kind === 'all' || (kind === 'verified' ? c.verification.status === 'verified' : c.kind === kind)) && (!tag || c.tags.includes(tag)) && (!t || c.name.toLowerCase().includes(t) || c.tagline.toLowerCase().includes(t)))
       .sort((a, b) => score(b.tags) - score(a.tags) || a.name.localeCompare(b.name))
   }, [s.communities, q, tag, kind, me])
 
@@ -80,7 +115,7 @@ export function Discover() {
           <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search communities" />
         </div>
         <div className="chips">
-          {(['all', 'club', 'hangout'] as const).map((k) => <button key={k} className={'chip' + (kind === k ? ' on' : '')} onClick={() => setKind(k)}>{k === 'all' ? 'All' : k === 'club' ? 'Clubs' : 'Hangouts'}</button>)}
+          {(['all', 'verified', 'club', 'hangout'] as const).map((k) => <button key={k} className={'chip' + (kind === k ? ' on' : '')} onClick={() => setKind(k)}>{k === 'verified' && <BadgeCheck size={14} />}{k === 'all' ? 'All' : k === 'verified' ? 'Verified clubs' : k === 'club' ? 'Clubs' : 'Hangouts'}</button>)}
         </div>
         <form className="row" style={{ marginLeft: 'auto' }} onSubmit={(e) => { e.preventDefault(); joinCode() }}>
           <input className="input sm" id="invite-code" style={{ width: 150, textTransform: 'uppercase' }} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Invite code" aria-label="Invite code" maxLength={8} />
@@ -89,7 +124,7 @@ export function Discover() {
       </div>
       <div className="chips">
         <button className={'chip' + (!tag ? ' on' : '')} onClick={() => setTag(null)}>Any topic</button>
-        {INTERESTS.map((i) => <button key={i} className={'chip' + (tag === i ? ' on' : '')} onClick={() => setTag(tag === i ? null : i)}>{i}</button>)}
+        {topics.map((i) => <button key={i} className={'chip' + (tag === i ? ' on' : '')} onClick={() => setTag(tag === i ? null : i)}>{i}</button>)}
       </div>
       {list.length === 0 && <div className="glass"><Empty icon={<Users size={28} />} title="Nothing matches">Try another topic, or start the community yourself.</Empty></div>}
       <div className="cards">
@@ -106,6 +141,7 @@ export function Discover() {
                   <div className="faint">{c.kind === 'club' ? 'Club' : 'Hangout'} · {count} member{count === 1 ? '' : 's'} · {c.joinPolicy === 'open' ? 'Open' : 'Approval needed'}</div>
                 </div>
               </div>
+              <div><VerifyBadge c={c} /></div>
               <p className="muted">{c.tagline}</p>
               <div className="chips">{c.tags.map((t) => <span key={t} className={'tag' + (me?.interests.includes(t) ? ' accent' : '')}>{t}</span>)}</div>
               <div>

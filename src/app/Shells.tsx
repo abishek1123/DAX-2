@@ -1,6 +1,5 @@
-import { Menu, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react'
+import { Layers, Menu, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { usePrefs } from '../core/prefs'
 import { useStore } from '../core/store'
 import type { View } from '../core/types'
 import { CAbout } from '../pages/CAbout'
@@ -15,9 +14,11 @@ import { Friends } from '../pages/Friends'
 import { Home, useMyCommunityIds } from '../pages/Home'
 import { Feed } from '../pages/Posts'
 import { Profile } from '../pages/Profile'
-import { CTasks, MyTasks } from '../pages/Tasks'
+import { Review } from '../pages/Review'
+import { MyTasks } from '../pages/MyTasks'
+import { CTasks } from '../pages/Tasks'
 import { CBadge } from '../shared/ui'
-import { CallPill, COMMUNITY_NAV, CommunityTitle, GLOBAL_NAV, GlobalSearch, ModeToggle, Notifications, ProfileMenu } from './common'
+import { ADMIN_NAV, CallPill, COMMUNITY_NAV, CommunityTitle, GLOBAL_NAV, GlobalSearch, ModeToggle, Notifications, ProfileMenu, VerifyBadge } from './common'
 
 function CPosts() {
   const cid = useStore((s) => s.communityId)
@@ -32,7 +33,7 @@ function CPosts() {
 }
 
 const PAGES: Record<View, () => React.ReactElement | null> = {
-  home: Home, mytasks: MyTasks, friends: Friends, discover: Discover, profile: Profile,
+  home: Home, mytasks: MyTasks, friends: Friends, discover: Discover, profile: Profile, review: Review,
   'c:about': CAbout, 'c:tasks': CTasks, 'c:chat': CChat, 'c:posts': CPosts, 'c:calls': CCalls,
   'c:docs': CDocs, 'c:events': CEvents, 'c:members': CMembers, 'c:settings': CSettings,
 }
@@ -52,89 +53,8 @@ function Content() {
   )
 }
 
-function useJoinRequestBadge(cid: string) {
-  return useStore((s) => {
-    const m = s.memberships.find((x) => x.communityId === cid && x.userId === s.meId)
-    const role = s.communities.find((c) => c.id === cid)?.roles.find((r) => r.id === m?.roleId)
-    if (!role?.perms.includes('approve_members')) return 0
-    return s.joinRequests.filter((r) => r.communityId === cid).length
-  })
-}
-
-function RailCommunity({ id }: { id: string }) {
-  const c = useStore((s) => s.communities.find((x) => x.id === id))
-  const active = useStore((s) => s.communityId === id && s.view.startsWith('c:'))
-  const n = useJoinRequestBadge(id)
-  const go = useStore((s) => s.go)
-  if (!c) return null
-  return (
-    <button className={'rail-item tip' + (active ? ' on' : '')} data-tip={c.name} onClick={() => go('c:about', id)} aria-label={c.name} aria-current={active ? 'page' : undefined}>
-      <CBadge c={c} size={38} />
-      <span className="rail-label">{c.name}</span>
-      {n > 0 && <span className="badge-n">{n}</span>}
-    </button>
-  )
-}
-
-/* ================= Design A: slim icon rail, top bar with tabs, 2x2 cards ================= */
-export function ShellA() {
-  const view = useStore((s) => s.view)
-  const go = useStore((s) => s.go)
-  const ids = useMyCommunityIds()
-  const open = usePrefs((s) => s.railOpen)
-  const toggle = usePrefs((s) => s.toggleRail)
-  const inCommunity = view.startsWith('c:')
-  const [creating, setCreating] = useState(false)
-  const friendReqs = useStore((s) => s.friendRequests.filter((r) => r.to === s.meId).length)
-
-  return (
-    <div className="app shell-a">
-      <nav className={'rail glass' + (open ? ' open' : '')} aria-label="Main">
-        <button className="rail-item tip" data-tip={open ? 'Collapse' : 'Expand'} onClick={toggle} aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'} aria-expanded={open}>
-          {open ? <PanelLeftClose size={20} /> : <PanelLeftOpen size={20} />}<span className="rail-label">dax</span>
-        </button>
-        {GLOBAL_NAV.map((n) => (
-          <button key={n.view} className={'rail-item tip' + (view === n.view ? ' on' : '')} data-tip={n.label} onClick={() => go(n.view, null)} aria-label={n.label} aria-current={view === n.view ? 'page' : undefined}>
-            {n.icon}<span className="rail-label">{n.label}</span>
-            {n.view === 'friends' && friendReqs > 0 && <span className="badge-n">{friendReqs}</span>}
-          </button>
-        ))}
-        <div className="rail-sep" />
-        <div className="rail-list">
-          {ids.map((id) => <RailCommunity key={id} id={id} />)}
-          <button className="rail-item tip" data-tip="Start a community" onClick={() => setCreating(true)} aria-label="Start a community" style={{ color: 'var(--accent)' }}>
-            <Plus size={22} /><span className="rail-label">Start a community</span>
-          </button>
-        </div>
-      </nav>
-      <div className="right">
-        <header className="topbar glass">
-          <CommunityTitle />
-          <div className="grow" />
-          <CallPill />
-          <GlobalSearch />
-          <ModeToggle />
-          <Notifications />
-          <ProfileMenu />
-          {inCommunity && (
-            <div className="tabs" style={{ flexBasis: '100%', marginTop: 4, marginLeft: -6 }} role="tablist" aria-label="Community sections">
-              {COMMUNITY_NAV.map((n) => (
-                <button key={n.view} role="tab" aria-selected={view === n.view} className={'tab' + (view === n.view ? ' on' : '')} onClick={() => go(n.view)}>
-                  {n.icon}{n.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </header>
-        <Content />
-      </div>
-      {creating && <CreateCommunityModal onClose={() => setCreating(false)} />}
-    </div>
-  )
-}
-
-/* ================= Design B: full labelled sidebar, top bar, 3-up cards ================= */
-export function ShellB() {
+/* Full labelled sidebar, top bar, 3-up cards */
+export function Shell() {
   const view = useStore((s) => s.view)
   const cid = useStore((s) => s.communityId)
   const go = useStore((s) => s.go)
@@ -142,6 +62,18 @@ export function ShellB() {
   const communities = useStore((s) => s.communities)
   const friendReqs = useStore((s) => s.friendRequests.filter((r) => r.to === s.meId).length)
   const myPending = useStore((s) => s.joinRequests.filter((r) => r.userId === s.meId).length)
+  const isAdmin = useStore((s) => !!s.users.find((u) => u.id === s.meId)?.isAdmin)
+  const pendingReviews = useStore((s) => s.communities.filter((c) => c.verification.status === 'pending').length)
+  const domainId = useStore((s) => s.domainId)
+  const setDomain = useStore((s) => s.setDomain)
+  const memberships = useStore((s) => s.memberships)
+  const meId = useStore((s) => s.meId)
+  const pickDomain = (cidX: string, d: string | null) => {
+    if (cid !== cidX) go('c:about', cidX)
+    setDomain(d)
+    if (!['c:about', 'c:tasks', 'c:chat', 'c:docs'].includes(useStore.getState().view)) go('c:about')
+    setOpen(false)
+  }
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const mine = useMemo(() => ids.map((id) => communities.find((c) => c.id === id)!).filter(Boolean), [ids, communities])
@@ -170,6 +102,11 @@ export function ShellB() {
                 {n.view === 'friends' && friendReqs > 0 && <span className="n" style={{ color: 'var(--bad)' }}>{friendReqs}</span>}
               </button>
             ))}
+            {isAdmin && (
+              <button className={'side-item' + (view === 'review' ? ' on' : '')} onClick={() => nav('review', null)} id="nav-review">
+                {ADMIN_NAV.icon}{ADMIN_NAV.label}{pendingReviews > 0 && <span className="n" style={{ color: 'var(--warn)' }}>{pendingReviews}</span>}
+              </button>
+            )}
           </div>
           <div className="side-head">Communities <button className="icon-btn sm" onClick={() => setCreating(true)} aria-label="Start a community"><Plus size={16} /></button></div>
           <div className="side-group">
@@ -177,9 +114,25 @@ export function ShellB() {
               const here = cid === c.id && view.startsWith('c:')
               return (
                 <div key={c.id}>
-                  <button className={'side-item side-comm' + (here && view === 'c:about' ? ' on' : '')} onClick={() => nav('c:about', c.id)} aria-expanded={here}>
-                    <CBadge c={c} size={28} /><span className="clip" style={{ fontWeight: here ? 700 : 500 }}>{c.name}</span>
+                  <button className={'side-item side-comm' + (here && view === 'c:about' && !domainId ? ' on' : '')} onClick={() => { nav('c:about', c.id); setDomain(null) }} aria-expanded={here}>
+                    <CBadge c={c} size={28} /><span className="clip" style={{ fontWeight: here ? 700 : 500 }}>{c.name}</span><VerifyBadge c={c} compact />
                   </button>
+                  {here && c.domains.length > 0 && (
+                    <div className="domain-block" role="group" aria-label="Domains">
+                      <div className="domain-head"><Layers size={13} /> Domains</div>
+                      <button className={'domain-item' + (!domainId ? ' on' : '')} onClick={() => pickDomain(c.id, null)}>
+                        <span className="dot" style={{ background: 'var(--ink-3)' }} />All of {c.kind === 'club' ? 'the club' : 'the community'}
+                      </button>
+                      {c.domains.map((d) => {
+                        const mine = memberships.some((m) => m.communityId === c.id && m.userId === meId && m.domainIds.includes(d.id))
+                        return (
+                          <button key={d.id} className={'domain-item' + (domainId === d.id ? ' on' : '')} onClick={() => pickDomain(c.id, d.id)} aria-pressed={domainId === d.id}>
+                            <span className="dot" style={{ background: d.color }} />{d.name}{mine && <span className="n">yours</span>}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
                   {here && COMMUNITY_NAV.filter((n) => n.view !== 'c:about').map((n) => (
                     <button key={n.view} className={'side-item sub' + (view === n.view ? ' on' : '')} onClick={() => nav(n.view)} aria-current={view === n.view ? 'page' : undefined}>
                       {n.icon}{n.label}

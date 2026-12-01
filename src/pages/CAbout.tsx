@@ -1,8 +1,7 @@
 import { ChevronLeft, ChevronRight, Copy, LogOut, Pause, Play, UserPlus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { COMMUNITY_NAV, Name, UserAvatar } from '../app/common'
-import { usePrefs } from '../core/prefs'
-import { can, roleOf, useCommunity, useStore } from '../core/store'
+import { COMMUNITY_NAV, DomainBar, Name, UserAvatar, VerifyBadge } from '../app/common'
+import { can, levelOf, pointsOf, roleOf, useCommunity, useStore } from '../core/store'
 import type { View } from '../core/types'
 import { eventWhen } from '../core/util'
 import { Confirm, toast } from '../shared/ui'
@@ -106,7 +105,6 @@ function RingCard({ it, onClick, style, front }: { it: RingItem; onClick: () => 
 export function CAbout() {
   const c = useCommunity()
   const s = useStore()
-  const design = usePrefs((p) => p.design)
   const [leaving, setLeaving] = useState(false)
   const meId = s.meId!
   const data = useMemo(() => {
@@ -140,6 +138,7 @@ export function CAbout() {
   }
   const items: RingItem[] = COMMUNITY_NAV.filter((x) => x.view !== 'c:about').map((x) => ({ view: x.view, label: x.label, icon: x.icon, text: text[x.view]![0], stat: text[x.view]![1] }))
   const pinned = data.posts.filter((p) => p.pinned)[0]
+  const board = data.members.map((m) => ({ userId: m.userId, pts: pointsOf(s, m.userId, c.id) })).filter((b) => b.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 5)
   const heads = data.members.filter((m) => m.roleId === 'head')
 
   return (
@@ -158,6 +157,7 @@ export function CAbout() {
         </div>
       </div>
 
+      <DomainBar />
       <Ring items={items} onOpen={(v) => s.go(v)} />
 
       <div className="cards">
@@ -175,13 +175,40 @@ export function CAbout() {
             {data.events.length === 0 && <div className="faint">No events planned.</div>}
           </div>
         </section>
-        {design === 'b' && (
+        <section className="card glass" id="leaderboard">
+          <div className="card-head"><h3>Top contributors</h3><span className="faint">points</span></div>
+          <div className="list">
+            {board.map((b, i) => (
+              <div key={b.userId} className="li">
+                <span className={'rank r' + (i + 1)}>{i + 1}</span>
+                <UserAvatar id={b.userId} size={28} />
+                <div className="grow"><div className="li-title"><Name id={b.userId} cid={c.id} showReal={false} /></div><div className="li-sub">Level {levelOf(b.pts).level}</div></div>
+                <span className="tag pts">{b.pts} pts</span>
+              </div>
+            ))}
+            {board.length === 0 && <div className="faint">Finish a task to get on the board.</div>}
+          </div>
+        </section>
+        {c.domains.length > 0 && (
           <section className="card glass">
-            <div className="card-head"><h3>Topics</h3></div>
-            <div className="chips">{c.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
-            <div className="faint">{c.kind === 'club' ? 'Club' : 'Hangout'} · {c.joinPolicy === 'open' ? 'anyone can join' : 'heads approve new members'}</div>
+            <div className="card-head"><h3>Domains</h3><span className="faint">{c.domains.length}</span></div>
+            <div className="list">
+              {c.domains.map((d) => (
+                <button key={d.id} className="li" onClick={() => { s.setDomain(d.id); s.go('c:tasks') }}>
+                  <span className="dot" style={{ background: d.color, width: 10, height: 10 }} />
+                  <div className="grow"><div className="li-title">{d.name}</div><div className="li-sub">{d.description || 'Open tasks, chat and docs for this team'}</div></div>
+                  <span className="faint nowrap">{data.members.filter((m) => m.domainIds.includes(d.id)).length} people</span>
+                </button>
+              ))}
+            </div>
           </section>
         )}
+        <section className="card glass">
+          <div className="card-head"><h3>About</h3></div>
+          <VerifyBadge c={c} />
+          <div className="chips">{c.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
+          <div className="faint">{c.kind === 'club' ? 'Club' : 'Hangout'} · {c.joinPolicy === 'open' ? 'anyone can join' : 'heads approve new members'}</div>
+        </section>
       </div>
       {pinned && <div className="feed" style={{ maxWidth: 'none' }}><div className="section-title">Pinned</div><PostCard post={pinned} /></div>}
       {leaving && <Confirm title={`Leave ${c.name}?`} body="You lose access to its chat, tasks and documents. You can ask to join again later." action="Leave" danger

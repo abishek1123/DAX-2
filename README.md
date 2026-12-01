@@ -2,12 +2,7 @@
 
 dax is an "OS for college clubs": one place for a club's or community's tasks, chat, calls, documents, events and posts. Pilot at VIT Vellore.
 
-This branch is a working front-end prototype with two designs to compare, both glassmorphism, each with a light and a night mode:
-
-- **Design A**: slim icon rail, top bar with section tabs, 2×2 card grid. Light is cream and brown; night is espresso and peach.
-- **Design B**: full labelled sidebar, top bar, 3-up card grid. Light is pale blue and deep green; night is navy and mint.
-
-Switch with the floating **Design A/B · Light/Night** control in the bottom-right corner. Both designs share the same data, so you can flip between them on the same screen.
+This branch is a working front-end prototype. It uses one glassmorphism design in deep blue (the old Design B), with a light and a night mode.
 
 ## Run it
 
@@ -18,32 +13,39 @@ npm run build        # normal build in dist/
 npm run build:single # one self-contained HTML file in dist-single/
 ```
 
-Demo account: **aarav / demo1234** (head of VIT Robotics Club, so every permission is on). Or register a new account.
+Demo accounts:
+
+- **aarav / demo1234**: head of VIT Robotics Club, so every permission is on.
+- **dax_team / admin1234**: the dax team. Sees the verification queue and approves or rejects clubs.
+
+Or register a new account.
 
 ## What works
 
-- Opening page: wallpaper on one half; username/mail, password and "Register as a new user" on the other.
-- Register: name, what should we call you (nickname), mail, password.
-- Onboarding: what you like, languages, interests; then age, sex, college, year; then communities to join (or start your own).
-- Home: your tasks, upcoming events, communities, suggestions, and a scrolling feed of posts from your communities that ends with "You're all caught up".
-- Community: About page with the rotating ring of floating function cards, Assigned tasks (drag-and-drop board, checklists, comments), Chat channels (reactions, heads-only announcements channel), Posts (polls, pinning, announcements), Calls (voice room UI), Documents (notes, links, file upload, folders), Events (RSVP), Members (join requests, roles, remove), Functions (roles and permission matrix, channels, invite code, settings).
-- Roles and permissions: Head, Core team, Member, plus custom roles. Permissions cover assigning and managing tasks, approving and removing members, managing roles, announcements, pinning, channels, documents, events, calls and editing the community. The head role always keeps every permission.
-- Privacy: everyone appears by their member name in each community. Real names show only to heads, and to friends if the person allows it (Profile, "Who can see your real name").
-- Friends: requests, add by nickname, direct messages.
-- Search, notifications, invite codes, clubs (heads approve joins) and hangouts (open, Discord-style).
+- **Sign in and register**: full-screen Saturn with linked community nodes orbiting it (slow motion, slight pointer parallax), glass card in the centre. Sign in with username or any email.
+- **Sign-up**: name, nickname, email, password, then one step for what you like (the list grows as communities add topics), languages and a bio. Then straight into the app.
+- **Home**: a welcome guide for new people (profile, join clubs, task wheel, start a club), your points and level, tasks, events, communities, suggestions and a feed.
+- **My tasks**: a 3D task wheel. Swipe or drag sideways, scroll, or use the arrow keys. It has momentum, snaps to a card and ticks (sound plus vibration where the device supports it) as each card passes. Sound can be turned off. Points and level sit beside it.
+- **Task submissions and points**: each task has reward points (set by people who can assign tasks). Assignees hand in work with a note and files. A reviewer (the task's creator or anyone who can manage tasks) approves it, which marks the task done and gives every assignee the points, or asks for changes. Each community shows its top contributors.
+- **Verified clubs**: anyone can start a club or hangout. A head can ask for verification by naming the institution and the club's official name. The dax team reviews the request in the verification queue. Verified clubs get a blue tick and "Verified · institution" wherever they appear, and Discover can filter to them.
+- **Domains**: a community can have domains (for example ML, AI, Development and Finance). They sit under the community in the left sidebar. Picking one filters tasks, chat channels and documents to that domain, and people can join or leave domains. Heads manage domains in Functions.
+- **Community pages**: About (rotating ring of function cards, heads, events, leaderboard, domains), Assigned tasks (drag-and-drop board), Chat, Posts, Calls (UI only), Documents, Events, Members, Functions (roles, permissions, channels, domains, verification, invite code).
+- **Roles and permissions**: Head, Core team, Member, plus custom roles. The head role always keeps every permission.
+- **Privacy**: everyone appears by their member name in each community. Real names show only to heads, and to friends if the person allows it.
+- **Friends**, search, notifications, invite codes, clubs (heads approve joins) and hangouts (open, Discord-style).
 
 ## Not real yet
 
 - Data lives in the browser (localStorage) as sample data. Supabase replaces `src/core/store.ts` later; its actions map onto tables and RLS rules.
 - Passwords are hashed in the browser only for the mock. Real auth comes from Supabase.
-- Calls are UI only (no audio or video). Files are capped at 700 KB each while they live in the browser.
+- Calls are UI only. Files (documents and task submissions) are capped at 700 KB each while they live in the browser.
 
 ## Code map
 
 - `src/core/`: types, sample data (`seed.ts`), the store with every action and permission check (`store.ts`), roles (`perms.ts`), theme prefs (`prefs.ts`).
-- `src/auth/`: opening page, register, onboarding, hero wallpapers.
-- `src/app/`: the two shells (`Shells.tsx`) and shared top-bar pieces (`common.tsx`).
-- `src/pages/`: every screen.
-- `src/styles.css`: the four colour themes as CSS variables, plus the glass components.
+- `src/auth/`: sign in, register, interests step, and the Saturn backdrop (`Backdrop.tsx`).
+- `src/app/`: the app shell and sidebar (`Shells.tsx`) and shared pieces (`common.tsx`).
+- `src/pages/`: every screen. `MyTasks.tsx` is the task wheel; `Review.tsx` is the dax team's verification queue.
+- `src/styles.css`: light and night colours as CSS variables, plus the glass components.
 
-Stack: React 19 + TypeScript + Vite, Zustand (with Immer), lucide-react icons. shadcn/ui and TanStack Router can come in when we wire the backend.
+Stack: React 19 + TypeScript + Vite, Zustand (with Immer), lucide-react icons.

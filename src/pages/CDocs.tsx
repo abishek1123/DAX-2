@@ -1,6 +1,6 @@
 import { File, FileImage, FileText, Folder, FolderPlus, Link2, Plus, Trash2, Upload } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
-import { Name } from '../app/common'
+import { DomainBar, Name } from '../app/common'
 import { can, useCommunity, useStore } from '../core/store'
 import type { Doc, ID } from '../core/types'
 import { fmtSize, timeAgo } from '../core/util'
@@ -54,6 +54,7 @@ export function CDocs() {
   const c = useCommunity()
   const docs = useStore((s) => s.docs)
   const canManage = useStore((s) => can(s, s.communityId, s.meId, 'manage_docs'))
+  const domainId = useStore((s) => s.domainId)
   const { addDoc, addFolder } = useStore.getState()
   const [folder, setFolder] = useState<string | null>(null)
   const [open, setOpen] = useState<ID | null>(null)
@@ -61,7 +62,7 @@ export function CDocs() {
   const [f, setF] = useState({ name: '', content: '' })
   const [over, setOver] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const list = useMemo(() => docs.filter((d) => d.communityId === c?.id && (!folder || d.folder === folder)).sort((a, b) => b.at - a.at), [docs, c?.id, folder])
+  const list = useMemo(() => docs.filter((d) => d.communityId === c?.id && (!folder || d.folder === folder) && (!domainId || d.domainId === domainId || !d.domainId)).sort((a, b) => b.at - a.at), [docs, c?.id, folder, domainId])
   if (!c) return null
   const target = folder ?? c.folders[0] ?? 'General'
 
@@ -70,7 +71,7 @@ export function CDocs() {
     for (const file of Array.from(files)) {
       if (file.size > MAX) { toast(`${file.name} is over ${fmtSize(MAX)}. Big files come with the backend.`, 'bad'); continue }
       const r = new FileReader()
-      r.onload = () => { addDoc({ communityId: c.id, name: file.name, folder: target, kind: 'file', mime: file.type || 'application/octet-stream', size: file.size, content: String(r.result) }); toast(`Uploaded ${file.name}`) }
+      r.onload = () => { addDoc({ communityId: c.id, domainId, name: file.name, folder: target, kind: 'file', mime: file.type || 'application/octet-stream', size: file.size, content: String(r.result) }); toast(`Uploaded ${file.name}`) }
       r.onerror = () => toast(`Could not read ${file.name}`, 'bad')
       r.readAsDataURL(file)
     }
@@ -78,12 +79,12 @@ export function CDocs() {
 
   const make = () => {
     if (making === 'folder') { addFolder(c.id, f.name); setFolder(f.name.trim()) }
-    else if (making === 'note') addDoc({ communityId: c.id, name: f.name.trim() || 'Untitled note', folder: target, kind: 'note', mime: 'text/plain', size: f.content.length, content: f.content })
+    else if (making === 'note') addDoc({ communityId: c.id, domainId, name: f.name.trim() || 'Untitled note', folder: target, kind: 'note', mime: 'text/plain', size: f.content.length, content: f.content })
     else if (making === 'link') {
       let url = f.content.trim()
       if (!/^https?:\/\//i.test(url)) url = 'https://' + url
       try { new URL(url) } catch { return toast('That link does not look right', 'bad') }
-      addDoc({ communityId: c.id, name: f.name.trim() || url, folder: target, kind: 'link', mime: 'text/uri-list', size: url.length, content: url })
+      addDoc({ communityId: c.id, domainId, name: f.name.trim() || url, folder: target, kind: 'link', mime: 'text/uri-list', size: url.length, content: url })
     }
     setMaking(null); setF({ name: '', content: '' })
   }
@@ -99,6 +100,7 @@ export function CDocs() {
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
         </div>
       </div>
+      <DomainBar />
       <div className="docs">
         <nav className="glass" style={{ padding: 10, alignSelf: 'start' }} aria-label="Folders">
           <button className={'side-item' + (!folder ? ' on' : '')} onClick={() => setFolder(null)}><Folder size={16} /> All files</button>

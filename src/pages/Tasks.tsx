@@ -1,10 +1,10 @@
-import { CheckSquare, Lock, MessageCircle, Plus, Send, Trash2 } from 'lucide-react'
-import { useMemo, useState, type DragEvent } from 'react'
-import { Name, UserAvatar } from '../app/common'
-import { can, useCommunity, useStore } from '../core/store'
-import type { ID, Priority, Task, TaskStatus } from '../core/types'
-import { dueLabel, timeAgo } from '../core/util'
-import { CBadge, Confirm, Empty, Modal, toast } from '../shared/ui'
+import { Award as AwardIcon, Check, FileUp, Lock, MessageCircle, Paperclip, Plus, RotateCcw, Send, Trash2, X } from 'lucide-react'
+import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { DomainBar, Name, UserAvatar } from '../app/common'
+import { can, canReview, defaultPoints, useCommunity, useStore } from '../core/store'
+import type { FileRef, ID, Priority, Task, TaskStatus } from '../core/types'
+import { dueLabel, fmtSize, timeAgo } from '../core/util'
+import { CBadge, Confirm, Modal, toast } from '../shared/ui'
 
 export const STATUSES: { key: TaskStatus; label: string; color: string }[] = [
   { key: 'todo', label: 'To do', color: 'var(--ink-3)' },
@@ -13,15 +13,40 @@ export const STATUSES: { key: TaskStatus; label: string; color: string }[] = [
   { key: 'done', label: 'Done', color: 'var(--ok)' },
 ]
 const PRIOS: Priority[] = ['high', 'medium', 'low']
+export const MAX_FILE = 700 * 1024 // files live in the browser for now, so keep them small
 
 function canEditTask(s: ReturnType<typeof useStore.getState>, t: Task) {
   return t.assigneeIds.includes(s.meId!) || t.createdBy === s.meId || can(s, t.communityId, s.meId, 'manage_tasks')
 }
 
+/** Read picked files into data URLs, skipping anything too big. */
+export async function readFiles(list: FileList | File[]): Promise<FileRef[]> {
+  const out: FileRef[] = []
+  for (const f of Array.from(list)) {
+    if (f.size > MAX_FILE) { toast(`${f.name} is over ${fmtSize(MAX_FILE)}. Big files come with the backend.`, 'bad'); continue }
+    const content = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f) }).catch(() => '')
+    if (content) out.push({ name: f.name, mime: f.type || 'application/octet-stream', size: f.size, content })
+  }
+  return out
+}
+
+export function FileChip({ f, onRemove }: { f: FileRef; onRemove?: () => void }) {
+  return (
+    <span className="file-chip">
+      <Paperclip size={13} />
+      <a href={f.content} download={f.name} className="clip" style={{ maxWidth: 220 }}>{f.name}</a>
+      <span className="faint">{fmtSize(f.size)}</span>
+      {onRemove && <button type="button" className="icon-btn sm" style={{ width: 22, height: 22 }} onClick={onRemove} aria-label={`Remove ${f.name}`}><X size={12} /></button>}
+    </span>
+  )
+}
+
 export function TaskCard({ t, onOpen, draggable, showCommunity }: { t: Task; onOpen: () => void; draggable?: boolean; showCommunity?: boolean }) {
   const d = dueLabel(t.due)
   const c = useStore((s) => s.communities.find((x) => x.id === t.communityId))
+  const domain = c?.domains.find((x) => x.id === t.domainId)
   const done = t.checklist.filter((x) => x.done).length
+  const pending = t.submissions.some((x) => x.status === 'pending')
   const [dragging, setDragging] = useState(false)
   return (
     <button
@@ -35,7 +60,9 @@ export function TaskCard({ t, onOpen, draggable, showCommunity }: { t: Task; onO
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <span className={'prio ' + t.priority} title={t.priority + ' priority'} />
         {showCommunity && c && <span className="tag"><CBadge c={c} size={14} /> {c.name}</span>}
+        {domain && <span className="tag" style={{ color: domain.color }}><span className="dot" style={{ background: domain.color, width: 6, height: 6 }} />{domain.name}</span>}
         {t.labels.map((l) => <span key={l} className="tag">{l}</span>)}
+        <span className="tag pts" style={{ marginLeft: 'auto' }}><AwardIcon size={12} />{t.points}</span>
       </div>
       <div className="task-title">{t.title}</div>
       {t.checklist.length > 0 && (
@@ -47,11 +74,75 @@ export function TaskCard({ t, onOpen, draggable, showCommunity }: { t: Task; onO
       <div className="spread">
         <div className="avstack">{t.assigneeIds.slice(0, 3).map((a) => <UserAvatar key={a} id={a} size={24} />)}</div>
         <div className="row" style={{ gap: 6 }}>
+          {pending && <span className="tag warn"><FileUp size={12} /> To review</span>}
           {t.comments.length > 0 && <span className="faint row" style={{ gap: 3 }}><MessageCircle size={13} />{t.comments.length}</span>}
           {d && t.status !== 'done' && <span className={'tag ' + d.tone}>{d.text}</span>}
         </div>
       </div>
     </button>
+  )
+}
+
+/** Hand in work: a note plus files. */
+function SubmitBox({ t }: { t: Task }) {
+  const submit = useStore((s) => s.submitTask)
+  const [note, setNote] = useState('')
+  const [files, setFiles] = useState<FileRef[]>([])
+  const [over, setOver] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const add = async (list: FileList | null) => { if (list) { const f = await readFiles(list); setFiles((x) => [...x, ...f].slice(0, 5)) } }
+  return (
+    <div className={'submit-box' + (over ? ' over' : '')} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }}>
+      <div className="row"><FileUp size={18} /><strong>Hand in your work</strong><span className="faint">· earns {t.points} points when approved</span></div>
+      <textarea className="textarea" id="submit-note" style={{ minHeight: 70 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you do? Add links or notes for the reviewer" maxLength={1000} />
+      {files.length > 0 && <div className="row wrap">{files.map((f, i) => <FileChip key={i} f={f} onRemove={() => setFiles(files.filter((_, j) => j !== i))} />)}</div>}
+      <div className="spread" style={{ flexWrap: 'wrap' }}>
+        <button type="button" className="btn sm" onClick={() => input.current?.click()}><Paperclip size={14} /> Attach files</button>
+        <span className="faint">or drop files here, up to {fmtSize(MAX_FILE)} each</span>
+        <input ref={input} type="file" multiple hidden id="submit-files" onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+        <button type="button" className="btn sm primary" id="submit-work" disabled={!note.trim() && files.length === 0} onClick={() => {
+          const r = submit(t.id, note, files)
+          if (!r.ok) return toast(r.error, 'bad')
+          setNote(''); setFiles([])
+          toast('Submitted for review')
+        }}><Send size={14} /> Submit</button>
+      </div>
+    </div>
+  )
+}
+
+function Submissions({ t }: { t: Task }) {
+  const s = useStore()
+  const [feedback, setFeedback] = useState<Record<string, string>>({})
+  if (t.submissions.length === 0) return null
+  const reviewer = canReview(s, t, s.meId)
+  return (
+    <div className="field">
+      <span>Submissions</span>
+      {[...t.submissions].reverse().map((sub) => (
+        <div key={sub.id} className="sub-card">
+          <div className="row">
+            <UserAvatar id={sub.userId} size={28} />
+            <strong><Name id={sub.userId} cid={t.communityId} showReal={false} /></strong>
+            <span className="faint">{timeAgo(sub.at)}</span>
+            <div className="grow" />
+            {sub.status === 'pending' && <span className="tag warn">Waiting for review</span>}
+            {sub.status === 'approved' && <span className="tag ok"><Check size={12} /> Approved</span>}
+            {sub.status === 'changes' && <span className="tag bad"><RotateCcw size={12} /> Changes asked</span>}
+          </div>
+          {sub.note && <div style={{ whiteSpace: 'pre-wrap' }}>{sub.note}</div>}
+          {sub.files.length > 0 && <div className="row wrap">{sub.files.map((f, i) => <FileChip key={i} f={f} />)}</div>}
+          {sub.feedback && <div className="faint">Reviewer: {sub.feedback}</div>}
+          {sub.status === 'pending' && reviewer && (
+            <div className="row wrap">
+              <input className="input sm grow" style={{ minWidth: 180 }} value={feedback[sub.id] ?? ''} onChange={(e) => setFeedback({ ...feedback, [sub.id]: e.target.value })} placeholder="Feedback (optional)" aria-label="Feedback" />
+              <button className="btn sm" onClick={() => { s.reviewSubmission(t.id, sub.id, false, feedback[sub.id] ?? ''); toast('Asked for changes') }}><RotateCcw size={14} /> Ask for changes</button>
+              <button className="btn sm primary" id="approve-sub" onClick={() => { s.reviewSubmission(t.id, sub.id, true, feedback[sub.id] ?? ''); toast(`Approved. +${t.points} points each to ${t.assigneeIds.length === 1 ? 'the assignee' : 'the assignees'}`) }}><Check size={14} /> Approve</button>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -64,9 +155,13 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
   if (!t) return null
   const editable = canEditTask(s, t)
   const canAssign = can(s, t.communityId, s.meId, 'assign_tasks')
+  const reviewer = canReview(s, t, s.meId)
   const canDelete = t.createdBy === s.meId || can(s, t.communityId, s.meId, 'manage_tasks')
   const members = s.memberships.filter((m) => m.communityId === t.communityId)
   const c = s.communities.find((x) => x.id === t.communityId)
+  const assignee = t.assigneeIds.includes(s.meId!)
+  const awarded = s.awards.filter((a) => a.taskId === t.id)
+  const upd = (patch: Parameters<typeof s.updateTask>[1]) => { const r = s.updateTask(t.id, patch); if (!r.ok) toast(r.error, 'bad') }
 
   return (
     <Modal wide title={editable ? 'Task' : <span className="row"><Lock size={16} /> Task (view only)</span>} onClose={onClose}
@@ -75,25 +170,37 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
         <button className="btn primary" onClick={onClose}>Done</button>
       </>}>
       <input className="input" style={{ fontSize: 18, fontWeight: 700 }} value={t.title} disabled={!editable} aria-label="Task title"
-        onChange={(e) => s.updateTask(t.id, { title: e.target.value })} onBlur={(e) => !e.target.value.trim() && s.updateTask(t.id, { title: 'Untitled task' })} />
-      <div className="faint">In {c?.name} · created by <Name id={t.createdBy} cid={t.communityId} showReal={false} /> {timeAgo(t.createdAt)}</div>
-      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+        onChange={(e) => upd({ title: e.target.value })} onBlur={(e) => !e.target.value.trim() && upd({ title: 'Untitled task' })} />
+      <div className="faint">In {c?.name} · set by <Name id={t.createdBy} cid={t.communityId} showReal={false} /> {timeAgo(t.createdAt)}</div>
+      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
         <label className="field"><span>Status</span>
-          <select className="select input sm" value={t.status} disabled={!editable} onChange={(e) => s.updateTask(t.id, { status: e.target.value as TaskStatus })}>
-            {STATUSES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+          <select className="select input sm" value={t.status} disabled={!editable} onChange={(e) => upd({ status: e.target.value as TaskStatus })}>
+            {STATUSES.map((x) => <option key={x.key} value={x.key} disabled={x.key === 'done' && !reviewer}>{x.label}{x.key === 'done' && !reviewer ? ' (reviewer marks this)' : ''}</option>)}
           </select>
         </label>
         <label className="field"><span>Priority</span>
-          <select className="select input sm" value={t.priority} disabled={!editable} onChange={(e) => s.updateTask(t.id, { priority: e.target.value as Priority })}>
+          <select className="select input sm" value={t.priority} disabled={!editable} onChange={(e) => upd({ priority: e.target.value as Priority })}>
             {PRIOS.map((p) => <option key={p} value={p}>{p[0]!.toUpperCase() + p.slice(1)}</option>)}
           </select>
         </label>
         <label className="field"><span>Due date</span>
-          <input type="date" className="input sm" value={t.due ?? ''} disabled={!editable} onChange={(e) => s.updateTask(t.id, { due: e.target.value || null })} />
+          <input type="date" className="input sm" value={t.due ?? ''} disabled={!editable} onChange={(e) => upd({ due: e.target.value || null })} />
         </label>
+        <label className="field"><span>Reward points</span>
+          <input type="number" min={0} max={500} step={5} className="input sm" value={t.points} disabled={!canAssign || t.status === 'done'} onChange={(e) => upd({ points: Number(e.target.value) })} aria-label="Reward points" />
+        </label>
+        {c && c.domains.length > 0 && (
+          <label className="field"><span>Domain</span>
+            <select className="select input sm" value={t.domainId ?? ''} disabled={!editable} onChange={(e) => upd({ domainId: e.target.value || null })}>
+              <option value="">Whole community</option>
+              {c.domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>
+        )}
       </div>
+      {awarded.length > 0 && <div className="okmsg row"><AwardIcon size={16} /> {awarded[0]!.points} points given to {awarded.length === 1 ? 'the assignee' : `${awarded.length} people`}</div>}
       <label className="field"><span>Description</span>
-        <textarea className="textarea" value={t.description} disabled={!editable} onChange={(e) => s.updateTask(t.id, { description: e.target.value })} placeholder="Add details, links or context" />
+        <textarea className="textarea" value={t.description} disabled={!editable} onChange={(e) => upd({ description: e.target.value })} placeholder="Add details, links or context" />
       </label>
       <div className="field">
         <span>Assigned to {!canAssign && <span className="faint">(only people who can assign tasks can change this)</span>}</span>
@@ -103,7 +210,7 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
             if (!canAssign && !on) return null
             return (
               <button key={m.userId} className={'chip' + (on ? ' on' : '')} disabled={!canAssign} aria-pressed={on}
-                onClick={() => s.updateTask(t.id, { assigneeIds: on ? t.assigneeIds.filter((a) => a !== m.userId) : [...t.assigneeIds, m.userId] })}>
+                onClick={() => upd({ assigneeIds: on ? t.assigneeIds.filter((a) => a !== m.userId) : [...t.assigneeIds, m.userId] })}>
                 <UserAvatar id={m.userId} size={20} /> {m.alias}
               </button>
             )
@@ -111,6 +218,8 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
           {t.assigneeIds.length === 0 && !canAssign && <span className="faint">Nobody yet</span>}
         </div>
       </div>
+      {assignee && t.status !== 'done' && <SubmitBox t={t} />}
+      <Submissions t={t} />
       <div className="field">
         <span>Checklist</span>
         {t.checklist.map((i) => (
@@ -147,13 +256,14 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
 export function NewTaskModal({ communityId, onClose, status = 'todo' }: { communityId: ID; onClose: () => void; status?: TaskStatus }) {
   const s = useStore()
   const canAssign = can(s, communityId, s.meId, 'assign_tasks')
+  const c = s.communities.find((x) => x.id === communityId)
   const members = s.memberships.filter((m) => m.communityId === communityId)
-  const [f, setF] = useState({ title: '', description: '', priority: 'medium' as Priority, due: '', labels: '', assignees: [s.meId!] })
+  const [f, setF] = useState({ title: '', description: '', priority: 'medium' as Priority, due: '', labels: '', assignees: [s.meId!], points: defaultPoints('medium'), pointsTouched: false, domainId: s.domainId ?? '' })
   const [err, setErr] = useState('')
   const save = () => {
     if (!f.title.trim()) return setErr('Give the task a title.')
     s.addTask({
-      communityId, title: f.title, description: f.description, priority: f.priority, due: f.due || null, status,
+      communityId, title: f.title, description: f.description, priority: f.priority, due: f.due || null, status, points: f.points, domainId: f.domainId || null,
       labels: f.labels.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 4), assigneeIds: f.assignees,
     })
     toast(f.assignees.some((a) => a !== s.meId) ? 'Task created and assigned' : 'Task created')
@@ -163,14 +273,23 @@ export function NewTaskModal({ communityId, onClose, status = 'todo' }: { commun
     <Modal title="New task" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save} id="task-save">Create task</button></>}>
       <label className="field"><span>Title</span><input id="task-title" className="input" autoFocus value={f.title} onChange={(e) => { setF({ ...f, title: e.target.value }); setErr('') }} placeholder="What needs doing?" maxLength={120} /></label>
       <label className="field"><span>Description</span><textarea className="textarea" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Optional details" /></label>
-      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
         <label className="field"><span>Priority</span>
-          <select className="select input sm" value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value as Priority })}>
+          <select className="select input sm" value={f.priority} onChange={(e) => { const p = e.target.value as Priority; setF({ ...f, priority: p, points: f.pointsTouched ? f.points : defaultPoints(p) }) }}>
             {PRIOS.map((p) => <option key={p} value={p}>{p[0]!.toUpperCase() + p.slice(1)}</option>)}
           </select>
         </label>
         <label className="field"><span>Due date</span><input type="date" className="input sm" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></label>
-        <label className="field"><span>Labels</span><input className="input sm" value={f.labels} onChange={(e) => setF({ ...f, labels: e.target.value })} placeholder="e.g. Mech, Finance" /></label>
+        {canAssign && <label className="field"><span>Reward points</span><input id="task-points" type="number" min={0} max={500} step={5} className="input sm" value={f.points} onChange={(e) => setF({ ...f, points: Number(e.target.value), pointsTouched: true })} /></label>}
+        {c && c.domains.length > 0 && (
+          <label className="field"><span>Domain</span>
+            <select className="select input sm" value={f.domainId} onChange={(e) => setF({ ...f, domainId: e.target.value })}>
+              <option value="">Whole community</option>
+              {c.domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="field"><span>Labels</span><input className="input sm" value={f.labels} onChange={(e) => setF({ ...f, labels: e.target.value })} placeholder="e.g. CAD, Budget" /></label>
       </div>
       <div className="field">
         <span>Assign to</span>
@@ -201,7 +320,8 @@ export function CTasks() {
   const [open, setOpen] = useState<ID | null>(null)
   const [creating, setCreating] = useState<TaskStatus | null>(null)
   const [over, setOver] = useState<TaskStatus | null>(null)
-  const list = useMemo(() => tasks.filter((t) => t.communityId === c?.id && (filter === 'all' || t.assigneeIds.includes(meId))), [tasks, c?.id, filter, meId])
+  const domainId = useStore((s) => s.domainId)
+  const list = useMemo(() => tasks.filter((t) => t.communityId === c?.id && (!domainId || t.domainId === domainId) && (filter === 'all' || t.assigneeIds.includes(meId))), [tasks, c?.id, filter, meId, domainId])
   if (!c) return null
 
   const drop = (status: TaskStatus) => (e: DragEvent) => {
@@ -211,7 +331,8 @@ export function CTasks() {
     const t = useStore.getState().tasks.find((x) => x.id === id)
     if (!t || t.status === status) return
     if (!canEditTask(useStore.getState(), t)) return toast('You can only move your own tasks', 'bad')
-    useStore.getState().updateTask(id, { status })
+    const r = useStore.getState().updateTask(id, { status })
+    if (!r.ok) return toast(r.error, 'bad')
     toast(`Moved to ${STATUSES.find((x) => x.key === status)!.label}`)
   }
 
@@ -230,6 +351,7 @@ export function CTasks() {
           <button className="btn primary" onClick={() => setCreating('todo')} id="new-task"><Plus size={16} /> New task</button>
         </div>
       </div>
+      <DomainBar />
       <div className="board">
         {STATUSES.map((st) => {
           const col = list.filter((t) => t.status === st.key)
@@ -246,29 +368,6 @@ export function CTasks() {
       </div>
       {open && <TaskModal taskId={open} onClose={() => setOpen(null)} />}
       {creating && <NewTaskModal communityId={c.id} status={creating} onClose={() => setCreating(null)} />}
-    </div>
-  )
-}
-
-export function MyTasks() {
-  const tasks = useStore((s) => s.tasks)
-  const meId = useStore((s) => s.meId)!
-  const [open, setOpen] = useState<ID | null>(null)
-  const [showDone, setShowDone] = useState(false)
-  const mine = useMemo(() => tasks.filter((t) => t.assigneeIds.includes(meId) && (showDone || t.status !== 'done'))
-    .sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999')), [tasks, meId, showDone])
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div><h1>My tasks</h1><p>Everything assigned to you, across all your communities, soonest first.</p></div>
-        <button className={'chip' + (showDone ? ' on' : '')} onClick={() => setShowDone(!showDone)} aria-pressed={showDone}>Show done</button>
-      </div>
-      {mine.length === 0 ? <div className="glass"><Empty icon={<CheckSquare size={28} />} title="Nothing assigned to you">When a head assigns you a task it shows up here.</Empty></div> : (
-        <div className="board" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', overflow: 'visible' }}>
-          {mine.map((t) => <TaskCard key={t.id} t={t} showCommunity onOpen={() => setOpen(t.id)} />)}
-        </div>
-      )}
-      {open && <TaskModal taskId={open} onClose={() => setOpen(null)} />}
     </div>
   )
 }

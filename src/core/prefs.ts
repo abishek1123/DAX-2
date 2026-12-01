@@ -1,19 +1,14 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 
-export type Design = 'a' | 'b'
 export type Mode = 'light' | 'dark'
 
 interface Prefs {
-  design: Design
   mode: Mode
-  railOpen: boolean // design A: slim rail expanded
-  reduceMotion: boolean
-  setDesign: (d: Design) => void
+  sound: boolean // tick sound on the task wheel
   setMode: (m: Mode) => void
   toggleMode: () => void
-  toggleRail: () => void
-  setReduceMotion: (v: boolean) => void
+  setSound: (v: boolean) => void
 }
 
 const systemDark = () => {
@@ -23,15 +18,11 @@ const systemDark = () => {
 export const usePrefs = create<Prefs>()(
   persist(
     (set) => ({
-      design: 'a',
       mode: systemDark() ? 'dark' : 'light',
-      railOpen: false,
-      reduceMotion: false,
-      setDesign: (design) => set({ design }),
+      sound: true,
       setMode: (mode) => set({ mode }),
       toggleMode: () => set((s) => ({ mode: s.mode === 'dark' ? 'light' : 'dark' })),
-      toggleRail: () => set((s) => ({ railOpen: !s.railOpen })),
-      setReduceMotion: (reduceMotion) => set({ reduceMotion }),
+      setSound: (sound) => set({ sound }),
     }),
     {
       name: 'dax1-prefs',

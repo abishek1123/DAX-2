@@ -22,6 +22,7 @@ export interface User {
   nickname: string
   email: string
   pass: string // hashed in the mock; real auth comes from Supabase later
+  isAdmin?: boolean // dax team: reviews verification requests
   hue: number
   bio: string
   interests: string[]
@@ -50,6 +51,26 @@ export interface Channel {
   kind: ChannelKind
   topic?: string
   headsOnly?: boolean // only people with post_announcements can write
+  domainId?: ID | null
+}
+
+export interface Domain {
+  id: ID
+  name: string
+  color: string
+  description: string
+}
+
+export type VerifyStatus = 'none' | 'pending' | 'verified' | 'rejected'
+export interface Verification {
+  status: VerifyStatus
+  institution: string
+  officialName: string
+  contact: string
+  note: string
+  requestedAt: number | null
+  reviewedAt: number | null
+  reason: string
 }
 
 export type CommunityKind = 'club' | 'hangout'
@@ -68,6 +89,8 @@ export interface Community {
   roles: Role[]
   channels: Channel[]
   folders: string[]
+  domains: Domain[]
+  verification: Verification
   createdBy: ID
   createdAt: number
 }
@@ -77,6 +100,7 @@ export interface Membership {
   userId: ID
   roleId: ID
   alias: string // the member name used inside this community
+  domainIds: ID[]
   joinedAt: number
 }
 
@@ -98,6 +122,33 @@ export interface TaskComment {
   at: number
 }
 
+export interface FileRef {
+  name: string
+  mime: string
+  size: number
+  content: string // data URL while files live in the browser
+}
+
+export interface Submission {
+  id: ID
+  userId: ID
+  note: string
+  files: FileRef[]
+  at: number
+  status: 'pending' | 'approved' | 'changes'
+  feedback: string
+  reviewedBy: ID | null
+}
+
+export interface Award {
+  id: ID
+  userId: ID
+  communityId: ID
+  taskId: ID
+  points: number
+  at: number
+}
+
 export interface Task {
   id: ID
   communityId: ID
@@ -111,6 +162,9 @@ export interface Task {
   labels: string[]
   checklist: { id: ID; text: string; done: boolean }[]
   comments: TaskComment[]
+  domainId: ID | null
+  points: number
+  submissions: Submission[]
   createdAt: number
 }
 
@@ -154,6 +208,7 @@ export interface Doc {
   size: number
   content: string // note text, data URL for files, URL for links
   uploadedBy: ID
+  domainId: ID | null
   at: number
 }
 
@@ -190,6 +245,7 @@ export type View =
   | 'friends'
   | 'discover'
   | 'profile'
+  | 'review'
   | 'c:about'
   | 'c:posts'
   | 'c:tasks'

@@ -1,7 +1,8 @@
-import { Hash, Lock, Plus, RefreshCw, Trash2, Volume2 } from 'lucide-react'
+import { BadgeCheck, Hash, Layers, Lock, Plus, RefreshCw, Trash2, Volume2 } from 'lucide-react'
+import { VerifyBadge } from '../app/common'
 import { useState } from 'react'
 import { PERMS } from '../core/perms'
-import { can, roleOf, useCommunity, useStore } from '../core/store'
+import { can, isHead, roleOf, useCommunity, useStore } from '../core/store'
 import type { ChannelKind, ID, JoinPolicy } from '../core/types'
 import { Confirm, Switch, toast } from '../shared/ui'
 
@@ -16,18 +17,77 @@ export function CSettings() {
   const [chKind, setChKind] = useState<ChannelKind>('text')
   const [delRole, setDelRole] = useState<ID | null>(null)
   const [delCh, setDelCh] = useState<ID | null>(null)
+  const [delDom, setDelDom] = useState<ID | null>(null)
+  const [dom, setDom] = useState({ name: '', description: '' })
+  const [chDomain, setChDomain] = useState<string>('')
+  const [ver, setVer] = useState({ institution: '', officialName: '', contact: '', note: '' })
+  const [verErr, setVerErr] = useState('')
   const [edit, setEdit] = useState(() => ({ name: c?.name ?? '', tagline: c?.tagline ?? '', description: c?.description ?? '' }))
   if (!c) return null
   const myRole = roleOf(s, c.id, meId)
   const canRoles = can(s, c.id, meId, 'manage_roles')
   const canChannels = can(s, c.id, meId, 'manage_channels')
   const canEdit = can(s, c.id, meId, 'edit_community')
+  const head = isHead(s, c.id, meId)
+  const v = c.verification
   const count = (rid: ID) => s.memberships.filter((m) => m.communityId === c.id && m.roleId === rid).length
 
   return (
     <div className="page">
       <div className="page-head">
         <div><h1>Functions</h1><p>Who can do what in {c.name}. You are <strong>{myRole?.name}</strong>{canRoles ? ', so you can change these.' : '. Only people who can manage roles can change them.'}</p></div>
+      </div>
+
+      <div className="cards" style={{ ['--cols' as string]: 2 }}>
+        <section className="card glass" id="verify-card">
+          <div className="card-head"><h3 className="row"><BadgeCheck size={18} /> Verification</h3><VerifyBadge c={c} /></div>
+          {v.status === 'verified' && <p className="muted">Verified as <strong>{v.officialName}</strong> at {v.institution}. Everyone sees the badge on this club.</p>}
+          {v.status === 'pending' && <p className="muted">The dax team is checking <strong>{v.officialName}</strong> at {v.institution}. This usually takes a day or two.</p>}
+          {(v.status === 'none' || v.status === 'rejected') && (
+            head ? (
+              <form className="stack" style={{ gap: 10 }} onSubmit={(e) => {
+                e.preventDefault()
+                const r = s.requestVerification(c.id, ver)
+                if (!r.ok) setVerErr(r.error); else { setVerErr(''); toast('Sent to the dax team for review') }
+              }}>
+                {v.status === 'rejected' && <div className="err">Last request was not approved{v.reason ? `: ${v.reason}` : ''}. Fix the details and ask again.</div>}
+                <p className="muted">Is this an official club of a college or institution? Ask the dax team to verify it.</p>
+                <input className="input sm" value={ver.institution} onChange={(e) => setVer({ ...ver, institution: e.target.value })} placeholder="Institution, e.g. VIT Vellore" aria-label="Institution" />
+                <input className="input sm" value={ver.officialName} onChange={(e) => setVer({ ...ver, officialName: e.target.value })} placeholder="Official club name at that institution" aria-label="Official club name" />
+                <input className="input sm" value={ver.contact} onChange={(e) => setVer({ ...ver, contact: e.target.value })} placeholder="Your role or a contact (optional)" aria-label="Contact" />
+                {verErr && <div className="err">{verErr}</div>}
+                <button className="btn sm primary" type="submit" style={{ justifySelf: 'start' }}>Request verification</button>
+              </form>
+            ) : <p className="muted">Not verified. Only a head can ask for verification.</p>
+          )}
+        </section>
+
+        <section className="card glass" id="domains-card">
+          <div className="card-head"><h3 className="row"><Layers size={18} /> Domains</h3><span className="faint">{c.domains.length}</span></div>
+          <p className="muted">Split the community into teams, like ML, AI, Development and Finance. Each domain gets its own tasks, channels and documents in the sidebar.</p>
+          <div className="list">
+            {c.domains.map((d) => (
+              <div key={d.id} className="li">
+                <span className="dot" style={{ background: d.color, width: 10, height: 10 }} />
+                <div className="grow"><div className="li-title">{d.name}</div>{d.description && <div className="li-sub">{d.description}</div>}</div>
+                <span className="faint nowrap">{s.memberships.filter((m) => m.communityId === c.id && m.domainIds.includes(d.id)).length} people</span>
+                {canChannels && <button className="icon-btn sm" onClick={() => setDelDom(d.id)} aria-label={`Delete ${d.name}`}><Trash2 size={15} /></button>}
+              </div>
+            ))}
+            {c.domains.length === 0 && <div className="faint">No domains yet.</div>}
+          </div>
+          {canChannels && (
+            <form className="row wrap" onSubmit={(e) => {
+              e.preventDefault()
+              const r = s.addDomain(c.id, dom.name, COLORS[c.domains.length % COLORS.length]!, dom.description)
+              if (!r.ok) toast(r.error, 'bad'); else { setDom({ name: '', description: '' }); toast('Domain added') }
+            }}>
+              <input className="input sm" style={{ width: 150 }} value={dom.name} onChange={(e) => setDom({ ...dom, name: e.target.value })} placeholder="Name, e.g. ML" maxLength={24} aria-label="Domain name" id="domain-name" />
+              <input className="input sm grow" style={{ minWidth: 160 }} value={dom.description} onChange={(e) => setDom({ ...dom, description: e.target.value })} placeholder="What it covers (optional)" maxLength={120} aria-label="Domain description" />
+              <button className="btn sm primary" type="submit" disabled={!dom.name.trim()}><Plus size={14} /> Add domain</button>
+            </form>
+          )}
+        </section>
       </div>
 
       <section className="card glass">
@@ -79,17 +139,24 @@ export function CSettings() {
               <div key={ch.id} className="li">
                 {ch.kind === 'text' ? <Hash size={16} /> : <Volume2 size={16} />}
                 <div className="grow li-title">{ch.name}</div>
+                {ch.domainId && <span className="tag">{c.domains.find((d) => d.id === ch.domainId)?.name}</span>}
                 {ch.headsOnly && <span className="tag">Heads post</span>}
                 {canChannels && !(ch.kind === 'text' && c.channels.filter((x) => x.kind === 'text').length <= 1) && <button className="icon-btn sm" onClick={() => setDelCh(ch.id)} aria-label={`Delete ${ch.name}`}><Trash2 size={15} /></button>}
               </div>
             ))}
           </div>
           {canChannels && (
-            <form className="row wrap" onSubmit={(e) => { e.preventDefault(); s.addChannel(c.id, chName, chKind); setChName(''); toast('Channel added') }}>
+            <form className="row wrap" onSubmit={(e) => { e.preventDefault(); s.addChannel(c.id, chName, chKind, chDomain || null); setChName(''); toast('Channel added') }}>
               <input className="input sm grow" value={chName} onChange={(e) => setChName(e.target.value)} placeholder="Name" maxLength={30} aria-label="Channel name" />
               <select className="select input sm" style={{ width: 'auto' }} value={chKind} onChange={(e) => setChKind(e.target.value as ChannelKind)} aria-label="Channel type">
                 <option value="text">Text</option><option value="voice">Voice</option>
               </select>
+              {c.domains.length > 0 && (
+                <select className="select input sm" style={{ width: 'auto' }} value={chDomain} onChange={(e) => setChDomain(e.target.value)} aria-label="Channel domain">
+                  <option value="">Whole community</option>
+                  {c.domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              )}
               <button className="btn sm" type="submit" disabled={!chName.trim()}><Plus size={14} /> Add</button>
             </form>
           )}
@@ -118,6 +185,7 @@ export function CSettings() {
       </div>
 
       {delRole && <Confirm title="Delete this role?" body="People with this role become Members." action="Delete role" danger onYes={() => { s.deleteRole(c.id, delRole); toast('Role deleted') }} onClose={() => setDelRole(null)} />}
+      {delDom && <Confirm title="Delete this domain?" body="Its tasks, channels and documents stay, and move back to the whole community." action="Delete domain" danger onYes={() => { s.deleteDomain(c.id, delDom); toast('Domain deleted') }} onClose={() => setDelDom(null)} />}
       {delCh && <Confirm title="Delete this channel?" body="Its messages are deleted too. A community always keeps at least one text channel." action="Delete" danger onYes={() => { s.deleteChannel(c.id, delCh); toast('Channel deleted') }} onClose={() => setDelCh(null)} />}
     </div>
   )

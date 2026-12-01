@@ -1,14 +1,29 @@
 import { defaultRoles } from './perms'
-import type { ClubEvent, Community, Doc, FriendRequest, JoinRequest, Membership, Message, Notice, Post, Task, User } from './types'
+import type { Award, ClubEvent, Community, Doc, Domain, Verification, FriendRequest, JoinRequest, Membership, Message, Notice, Post, Task, User } from './types'
 import { addDays } from './util'
 
 export const DEMO_PASS_HASH = 'ed30ceaae3215468c80ad367ac52266e6d83c5a8197abd253e471f5fb8128a99' // "demo1234"
 export const DEMO_LOGIN = { id: 'aarav', pass: 'demo1234' }
+export const ADMIN_PASS_HASH = 'b7938eb2c2e778aa759d084bb8c73811859cc07e0a14c1435d3ae49da542e9e3' // "admin1234"
+
+export const noVerification = (): Verification => ({ status: 'none', institution: '', officialName: '', contact: '', note: '', requestedAt: null, reviewedAt: null, reason: '' })
+
+/** Base topics. The full list also includes every topic a community has added, see allInterests(). */
 
 export const INTERESTS = [
   'Robotics', 'Coding', 'AI / ML', 'Photography', 'Film', 'Music', 'Dance', 'Debate', 'Writing',
   'Art', 'Design', 'Gaming', 'Startups', 'Sports', 'Social impact', 'Quizzing',
 ]
+
+/** Every topic on offer: the base list plus any topic a community has added. Grows as communities are created. */
+export function allInterests(communities: { tags: string[] }[]) {
+  const seen = new Map<string, string>()
+  for (const t of [...INTERESTS, ...communities.flatMap((c) => c.tags)]) {
+    const k = t.trim().toLowerCase()
+    if (k && !seen.has(k)) seen.set(k, t.trim())
+  }
+  return [...seen.values()]
+}
 
 export const LANGUAGES = ['English', 'Hindi', 'Tamil', 'Telugu', 'Malayalam', 'Kannada', 'Bengali', 'Marathi', 'Gujarati', 'Urdu']
 
@@ -25,6 +40,7 @@ export interface SeedState {
   notices: Notice[]
   friends: [string, string][]
   friendRequests: FriendRequest[]
+  awards: Award[]
 }
 
 const H = 3600_000
@@ -33,7 +49,7 @@ const D = 24 * H
 
 export function makeSeed(now = Date.now()): SeedState {
   const u = (id: string, name: string, nickname: string, hue: number, interests: string[], bio = '', daysAgo = 60): User => ({
-    id, name, nickname, email: `${nickname}@vitstudent.ac.in`, pass: DEMO_PASS_HASH, hue, bio, interests,
+    id, name, nickname, email: `${nickname.replace(/\./g, '')}@example.com`, pass: DEMO_PASS_HASH, hue, bio, interests,
     privacy: 'friends', languages: ['English', 'Tamil'], age: 20, gender: '', college: 'VIT Vellore', year: '3rd year', createdAt: now - daysAgo * D,
   })
   const users: User[] = [
@@ -51,11 +67,16 @@ export function makeSeed(now = Date.now()): SeedState {
     u('tanvi', 'Tanvi Kulkarni', 'tanvi', 350, ['Art', 'Design', 'Film']),
     u('farhan', 'Farhan Ali', 'farhan', 15, ['Robotics', 'AI / ML']),
     u('priya', 'Priya Sundaram', 'priya.s', 260, ['Social impact', 'Writing', 'Debate']),
+    { ...u('dax', 'dax team', 'dax_team', 225, [], 'Reviews verification requests from clubs.'), pass: ADMIN_PASS_HASH, isAdmin: true, email: 'team@dax.example.com' },
   ]
+  const dom = (id: string, name: string, color: string, description: string): Domain => ({ id, name, color, description })
+  const verified = (institution: string, officialName: string, daysAgo: number): Verification => ({
+    status: 'verified', institution, officialName, contact: '', note: '', requestedAt: now - (daysAgo + 2) * D, reviewedAt: now - daysAgo * D, reason: '',
+  })
 
   const C = (c: Partial<Community> & Pick<Community, 'id' | 'name' | 'kind' | 'tagline' | 'color' | 'tags' | 'createdBy'>): Community => ({
     description: '', joinPolicy: c.kind === 'club' ? 'approval' : 'open', inviteCode: c.id.slice(0, 3).toUpperCase() + '7K2',
-    roles: defaultRoles(c.kind), folders: ['General'], createdAt: now - 200 * D,
+    roles: defaultRoles(c.kind), folders: ['General'], domains: [], verification: noVerification(), createdAt: now - 200 * D,
     channels: [
       { id: c.id + '-ann', name: 'announcements', kind: 'text', topic: 'Only heads and core can post here', headsOnly: true },
       { id: c.id + '-gen', name: 'general', kind: 'text', topic: 'Anything goes' },
@@ -69,47 +90,67 @@ export function makeSeed(now = Date.now()): SeedState {
       tagline: 'We build robots that (mostly) work.',
       description: 'Line followers, rovers and the annual combat bot. Weekly build nights in TT 4th floor lab.',
       folders: ['General', 'Meeting notes', 'Designs', 'Finance'],
+      verification: verified('VIT Vellore', 'Robotics Club, VIT Vellore', 120),
+      domains: [
+        dom('mech', 'Mechanical', '#f59e0b', 'Chassis, CAD and fabrication.'),
+        dom('elec', 'Electronics', '#22c55e', 'Power, motors and PCBs.'),
+        dom('fw', 'Firmware', '#a78bfa', 'Code on the robots: ESP32, ROS, PID.'),
+        dom('outreach', 'Outreach', '#f472b6', 'Recruitment, sponsors and social media.'),
+      ],
       channels: [
         { id: 'robotics-ann', name: 'announcements', kind: 'text', topic: 'Only heads and core can post here', headsOnly: true },
         { id: 'robotics-gen', name: 'general', kind: 'text', topic: 'Club chatter' },
-        { id: 'robotics-mech', name: 'mech-team', kind: 'text', topic: 'Chassis, CAD and 3D prints' },
-        { id: 'robotics-code', name: 'firmware', kind: 'text', topic: 'ESP32, ROS and pain' },
+        { id: 'robotics-mech', name: 'mech-team', kind: 'text', topic: 'Chassis, CAD and 3D prints', domainId: 'mech' },
+        { id: 'robotics-code', name: 'firmware', kind: 'text', topic: 'ESP32, ROS and pain', domainId: 'fw' },
+        { id: 'robotics-elec', name: 'power-lab', kind: 'text', topic: 'Batteries, ESCs and PCBs', domainId: 'elec' },
+        { id: 'robotics-out', name: 'outreach', kind: 'text', topic: 'Posters, sponsors and socials', domainId: 'outreach' },
         { id: 'robotics-v1', name: 'Build night', kind: 'voice' },
         { id: 'robotics-v2', name: 'Core sync', kind: 'voice' },
       ] }),
     C({ id: 'photo', name: 'Shutterbugs', kind: 'club', color: '#ff7a59', tags: ['Photography', 'Film', 'Art'], createdBy: 'meera',
-      tagline: 'The photography club of VIT.', description: 'Photo walks every Sunday, editing workshops and the Riviera coverage team.' }),
+      tagline: 'The photography club of VIT.', description: 'Photo walks every Sunday, editing workshops and the Riviera coverage team.', verification: verified('VIT Vellore', 'Photography Club, VIT Vellore', 90) }),
     C({ id: 'debate', name: 'Debate Society', kind: 'club', color: '#a78bfa', tags: ['Debate', 'Writing', 'Quizzing'], createdBy: 'ananya',
-      tagline: 'Argue better.', description: 'British Parliamentary practice twice a week and inter-college tournaments.' }),
+      tagline: 'Argue better.', description: 'British Parliamentary practice twice a week and inter-college tournaments.', verification: verified('VIT Vellore', 'Debate Society, VIT Vellore', 60) }),
     C({ id: 'riff', name: 'Riff Music Club', kind: 'club', color: '#22c55e', tags: ['Music', 'Dance'], createdBy: 'ishita', joinPolicy: 'open',
-      tagline: 'Jam room, open mics, band nights.', description: 'Bring an instrument or just your voice. Jam room bookings happen here.' }),
+      tagline: 'Jam room, open mics, band nights.', description: 'Bring an instrument or just your voice. Jam room bookings happen here.',
+      verification: { ...noVerification(), status: 'pending', institution: 'VIT Vellore', officialName: 'Music Club, VIT Vellore', contact: 'ishita (club head)', note: 'We are the official music club under the Office of Students Welfare.', requestedAt: now - 20 * H } }),
     C({ id: 'arts', name: 'Fine Arts Club', kind: 'club', color: '#f5b544', tags: ['Art', 'Design'], createdBy: 'tanvi',
       tagline: 'Murals, sketches and late-night canvases.', description: 'Live sketching, mural projects around campus and an annual exhibition.' }),
     C({ id: 'ecell', name: 'E-Cell VIT', kind: 'club', color: '#14b8a6', tags: ['Startups', 'AI / ML', 'Coding'], createdBy: 'nikhil',
-      tagline: 'Ideas to companies.', description: 'Founder talks, pitch nights and a pre-incubation program.' }),
+      tagline: 'Ideas to companies.', description: 'Founder talks, pitch nights and a pre-incubation program.', verification: verified('VIT Vellore', 'Entrepreneurship Cell, VIT Vellore', 30) }),
     C({ id: 'coders', name: 'Late-night Coders', kind: 'hangout', color: '#f472b6', tags: ['Coding', 'AI / ML', 'Gaming'], createdBy: 'kabir',
-      tagline: 'Leetcode at 2am. Vibes.', description: 'An open hangout for anyone who codes after midnight.' ,
+      tagline: 'Leetcode at 2am. Vibes.', description: 'An open hangout for anyone who codes after midnight.',
+      domains: [
+        dom('ml', 'ML', '#22c55e', 'Models, Kaggle and paper reading.'),
+        dom('ai', 'AI', '#a78bfa', 'LLMs, agents and prompts.'),
+        dom('dev', 'Development', '#4f8cff', 'Web, apps and side projects.'),
+        dom('fin', 'Finance', '#f59e0b', 'Fintech, quant and markets.'),
+      ],
       channels: [
         { id: 'coders-ann', name: 'announcements', kind: 'text', headsOnly: true, topic: 'Owner and mods only' },
         { id: 'coders-gen', name: 'general', kind: 'text', topic: 'Talk code, or not' },
         { id: 'coders-help', name: 'help-me', kind: 'text', topic: 'Stuck? Paste the error' },
+        { id: 'coders-ml', name: 'ml-papers', kind: 'text', topic: 'One paper a week', domainId: 'ml' },
+        { id: 'coders-ai', name: 'llm-lab', kind: 'text', topic: 'Prompts, agents, evals', domainId: 'ai' },
+        { id: 'coders-dev', name: 'ship-it', kind: 'text', topic: 'Show what you built', domainId: 'dev' },
+        { id: 'coders-fin', name: 'markets', kind: 'text', topic: 'Charts and quant', domainId: 'fin' },
         { id: 'coders-v1', name: 'Pair programming', kind: 'voice' },
       ] }),
     C({ id: 'lounge', name: 'Midnight Gaming Lounge', kind: 'hangout', color: '#ef4444', tags: ['Gaming'], createdBy: 'arjun',
       tagline: 'Squad up after classes.', description: 'Find a team, plan LAN nights and argue about tier lists.' }),
   ]
 
-  const mem = (communityId: string, userId: string, roleId: string, alias: string, d = 90): Membership => ({ communityId, userId, roleId, alias, joinedAt: now - d * D })
+  const mem = (communityId: string, userId: string, roleId: string, alias: string, d = 90, domainIds: string[] = []): Membership => ({ communityId, userId, roleId, alias, domainIds, joinedAt: now - d * D })
   const memberships: Membership[] = [
-    mem('robotics', 'aarav', 'head', 'Aarav (Head)', 400), mem('robotics', 'diya', 'core', 'Diya', 300), mem('robotics', 'kabir', 'core', 'Kabir', 250),
-    mem('robotics', 'rohan', 'member', 'Rohan'), mem('robotics', 'farhan', 'member', 'Farhan', 40), mem('robotics', 'nikhil', 'member', 'Nikhil', 20),
+    mem('robotics', 'aarav', 'head', 'Aarav (Head)', 400, ['outreach', 'elec']), mem('robotics', 'diya', 'core', 'Diya', 300, ['mech']), mem('robotics', 'kabir', 'core', 'Kabir', 250, ['fw']),
+    mem('robotics', 'rohan', 'member', 'Rohan', 90, ['elec', 'fw']), mem('robotics', 'farhan', 'member', 'Farhan', 40, ['outreach']), mem('robotics', 'nikhil', 'member', 'Nikhil', 20, ['mech']),
     mem('photo', 'meera', 'head', 'Meera'), mem('photo', 'sara', 'core', 'Sara'), mem('photo', 'aarav', 'member', 'aarav.clicks'), mem('photo', 'tanvi', 'member', 'Tanvi'),
     mem('debate', 'ananya', 'head', 'Ananya'), mem('debate', 'priya', 'core', 'Priya'),
     mem('riff', 'ishita', 'head', 'Ishi'), mem('riff', 'vikram', 'core', 'Vik'),
     mem('arts', 'tanvi', 'head', 'Tanvi'), mem('arts', 'sara', 'member', 'Sara'), mem('arts', 'diya', 'member', 'Diya'),
     mem('ecell', 'nikhil', 'head', 'Nikhil'), mem('ecell', 'kabir', 'member', 'Kabir'),
-    mem('coders', 'kabir', 'head', 'segfault', 120), mem('coders', 'aarav', 'member', 'byte_aarav', 60), mem('coders', 'arjun', 'core', 'arjun_dev'),
-    mem('coders', 'vikram', 'member', 'vik404'), mem('coders', 'nikhil', 'member', 'nikhil.exe'),
+    mem('coders', 'kabir', 'head', 'segfault', 120, ['ai', 'dev']), mem('coders', 'aarav', 'member', 'byte_aarav', 60, ['ml']), mem('coders', 'arjun', 'core', 'arjun_dev', 90, ['dev']),
+    mem('coders', 'vikram', 'member', 'vik404', 90, ['dev']), mem('coders', 'nikhil', 'member', 'nikhil.exe', 90, ['fin', 'ai']),
     mem('lounge', 'arjun', 'head', 'ArjunGG'), mem('lounge', 'kabir', 'member', 'kab'),
   ]
 
@@ -120,7 +161,7 @@ export function makeSeed(now = Date.now()): SeedState {
 
   const t = (id: string, communityId: string, title: string, status: Task['status'], priority: Task['priority'], assigneeIds: string[], due: number | null, labels: string[], extra: Partial<Task> = {}): Task => ({
     id, communityId, title, description: '', status, priority, assigneeIds, createdBy: 'aarav', due: due === null ? null : addDays(due), labels,
-    checklist: [], comments: [], createdAt: now - 3 * D, ...extra,
+    checklist: [], comments: [], domainId: null, points: priority === 'high' ? 30 : priority === 'medium' ? 20 : 10, submissions: [], createdAt: now - 3 * D, ...extra,
   })
   const tasks: Task[] = [
     t('t1', 'robotics', 'Finalise chassis CAD for combat bot', 'doing', 'high', ['diya'], 2, ['Mech'], {
@@ -137,7 +178,17 @@ export function makeSeed(now = Date.now()): SeedState {
     t('t9', 'photo', 'Edit Sunday photo walk set', 'doing', 'medium', ['aarav'], 2, ['Editing'], { createdBy: 'meera' }),
     t('t10', 'photo', 'Plan Riviera coverage roster', 'todo', 'high', ['sara'], 6, ['Events'], { createdBy: 'meera' }),
     t('t11', 'coders', 'Set up weekly contest bot', 'todo', 'low', ['arjun'], 7, ['Bot'], { createdBy: 'kabir' }),
+    t('t12', 'robotics', 'Wire the power distribution board', 'todo', 'medium', ['aarav', 'rohan'], 6, ['Power'], { createdBy: 'diya' }),
+    t('t13', 'coders', 'Summarise the attention paper for #ml-papers', 'doing', 'low', ['aarav'], 4, ['Reading'], { createdBy: 'kabir' }),
   ]
+  const taskDomain: Record<string, string> = { t1: 'mech', t2: 'elec', t3: 'fw', t5: 'outreach', t6: 'fw', t7: 'mech', t8: 'outreach', t12: 'elec', t13: 'ml', t11: 'dev' }
+  for (const tk of tasks) tk.domainId = taskDomain[tk.id] ?? null
+  const sampleFile = (name: string, text: string) => ({ name, mime: 'text/plain', size: text.length, content: 'data:text/plain;base64,' + btoa(text) })
+  tasks.find((x) => x.id === 't3')!.submissions.push({
+    id: 's1', userId: 'kabir', note: 'v0.4 flashed and tested on the practice track. Log attached.', files: [sampleFile('line-follower-v0.4-log.txt', 'lap 1: 11.4s\nlap 2: 11.2s\nlap 3: 11.3s\nno missed turns')],
+    at: now - 3 * H, status: 'pending', feedback: '', reviewedBy: null,
+  })
+  tasks.find((x) => x.id === 't4')!.submissions.push({ id: 's0', userId: 'rohan', note: 'Booked, confirmation below.', files: [], at: now - 2 * D, status: 'approved', feedback: 'Thanks!', reviewedBy: 'aarav' })
 
   let mi = 0
   const msg = (channelId: string, authorId: string, text: string, ago: number): Message => ({ id: 'm' + mi++, channelId, authorId, text, at: now - ago, reactions: {} })
@@ -149,6 +200,9 @@ export function makeSeed(now = Date.now()): SeedState {
     msg('robotics-gen', 'diya', 'It is in the second drawer. And it was used for a good cause.', 5 * H - 9 * M),
     msg('robotics-gen', 'farhan', 'Is the Saturday session open to first years?', 2 * H),
     msg('robotics-gen', 'aarav', 'Yes! Everyone is welcome, we will pair you with someone from core.', 2 * H - 6 * M),
+    msg('robotics-elec', 'rohan', 'The 12V rail browns out when both drive motors stall. Thinking a bigger cap bank.', 5 * H),
+    msg('robotics-elec', 'aarav', 'Do it. Also fuse each motor branch separately.', 4.5 * H),
+    msg('robotics-out', 'farhan', 'Recruitment poster draft is in Documents. Feedback by Friday please.', 7 * H),
     msg('robotics-mech', 'diya', 'Base plate STEP is up. Please check hole spacing for the motor mounts.', 4 * H),
     msg('robotics-code', 'kabir', 'Line follower firmware v0.4 is ready for review. Turns are much smoother now.', 6 * H),
     msg('coders-gen', 'kabir', 'Contest tonight at 11 PM, same link as last week', 7 * H),
@@ -184,7 +238,7 @@ export function makeSeed(now = Date.now()): SeedState {
   ]
 
   const doc = (id: string, communityId: string, name: string, folder: string, kind: Doc['kind'], content: string, uploadedBy: string, ago: number, mime = 'text/plain', size = 0): Doc => ({
-    id, communityId, name, folder, kind, mime, size: size || content.length, content, uploadedBy, at: now - ago,
+    id, communityId, name, folder, kind, mime, size: size || content.length, content, uploadedBy, domainId: null, at: now - ago,
   })
   const docs: Doc[] = [
     doc('d1', 'robotics', 'Club constitution', 'General', 'note', 'VIT Robotics Club constitution\n\n1. The club is open to all students.\n2. Core team is chosen every April.\n3. Heads can assign tasks and manage members.\n4. Every member attends at least one build night a month.', 'aarav', 40 * D),
@@ -218,5 +272,13 @@ export function makeSeed(now = Date.now()): SeedState {
     users, communities, memberships, joinRequests, tasks, messages, posts, docs, events, notices,
     friends: [['aarav', 'diya'], ['aarav', 'kabir'], ['aarav', 'meera']],
     friendRequests: [{ id: 'fr1', from: 'farhan', to: 'aarav', at: now - 8 * H }],
+    awards: [
+      ...([['diya', 120], ['kabir', 95], ['aarav', 80], ['rohan', 40], ['farhan', 25]] as const).map(([userId, points], i): Award => ({ id: 'a' + i, userId, communityId: 'robotics', taskId: 'past', points, at: now - (10 + i) * D })),
+      { id: 'a9', userId: 'rohan', communityId: 'robotics', taskId: 't4', points: 10, at: now - 2 * D },
+      { id: 'a10', userId: 'arjun', communityId: 'coders', taskId: 'past', points: 60, at: now - 8 * D },
+      { id: 'a11', userId: 'aarav', communityId: 'coders', taskId: 'past', points: 30, at: now - 6 * D },
+      { id: 'a12', userId: 'meera', communityId: 'photo', taskId: 'past', points: 50, at: now - 9 * D },
+      { id: 'a13', userId: 'aarav', communityId: 'photo', taskId: 'past', points: 20, at: now - 9 * D },
+    ],
   }
 }

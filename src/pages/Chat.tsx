@@ -1,6 +1,6 @@
 import { Hash, Lock, Megaphone, MessageSquare, Plus, SendHorizontal, SmilePlus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Name, UserAvatar } from '../app/common'
+import { DomainBar, Name, UserAvatar } from '../app/common'
 import { can, useCommunity, useStore } from '../core/store'
 import type { ID, Message } from '../core/types'
 import { clock, dayLabel } from '../core/util'
@@ -92,22 +92,33 @@ export function CChat() {
   const canManage = useStore((s) => can(s, s.communityId, s.meId, 'manage_channels'))
   const canAnnounce = useStore((s) => can(s, s.communityId, s.meId, 'post_announcements'))
   const messages = useStore((s) => s.messages)
+  const domainId = useStore((s) => s.domainId)
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   if (!c) return null
-  const text = c.channels.filter((x) => x.kind === 'text')
-  const ch = text.find((x) => x.id === channelId) ?? text[0]
+  const text = c.channels.filter((x) => x.kind === 'text' && (!domainId || !x.domainId || x.domainId === domainId))
+  const ch = text.find((x) => x.id === channelId) ?? text.find((x) => domainId && x.domainId === domainId) ?? text[0]
+  const groups = [
+    { key: 'all', label: c.kind === 'club' ? 'Whole club' : 'Everyone', color: '', list: text.filter((x) => !x.domainId) },
+    ...c.domains.filter((d) => !domainId || d.id === domainId).map((d) => ({ key: d.id, label: d.name, color: d.color, list: text.filter((x) => x.domainId === d.id) })),
+  ].filter((g) => g.list.length > 0)
   const count = (id: ID) => messages.filter((m) => m.channelId === id).length
 
   return (
-    <div className="page" style={{ height: '100%', gridTemplateRows: 'minmax(0, 1fr)', paddingBottom: 16 }}>
+    <div className="page" style={{ height: '100%', gridTemplateRows: domainId ? 'auto minmax(0, 1fr)' : 'minmax(0, 1fr)', paddingBottom: 16 }}>
+      <DomainBar />
       <div className="chat">
         <nav className="chat-list glass scroll" aria-label="Channels">
           <div className="side-head">Channels {canManage && <button className="icon-btn sm" onClick={() => setAdding(true)} aria-label="New channel"><Plus size={16} /></button>}</div>
-          {text.map((x) => (
-            <button key={x.id} className={'side-item' + (x.id === ch?.id ? ' on' : '')} onClick={() => openChannel(x.id)}>
-              {x.headsOnly ? <Megaphone size={16} /> : <Hash size={16} />} <span className="clip">{x.name}</span><span className="n">{count(x.id) || ''}</span>
-            </button>
+          {groups.map((g) => (
+            <div key={g.key}>
+              {(groups.length > 1 || g.color) && <div className="chan-group">{g.color && <span className="dot" style={{ background: g.color, width: 8, height: 8 }} />}{g.label}</div>}
+              {g.list.map((x) => (
+                <button key={x.id} className={'side-item' + (x.id === ch?.id ? ' on' : '')} onClick={() => openChannel(x.id)}>
+                  {x.headsOnly ? <Megaphone size={16} /> : <Hash size={16} />} <span className="clip">{x.name}</span><span className="n">{count(x.id) || ''}</span>
+                </button>
+              ))}
+            </div>
           ))}
           {canManage && <button className="side-item" onClick={() => setAdding(true)} style={{ color: 'var(--ink-3)' }}><Plus size={16} /> Add channel</button>}
         </nav>
@@ -119,9 +130,9 @@ export function CChat() {
       </div>
       {adding && (
         <Modal title="New text channel" onClose={() => setAdding(false)} footer={<><button className="btn" onClick={() => setAdding(false)}>Cancel</button>
-          <button className="btn primary" disabled={!name.trim()} onClick={() => { useStore.getState().addChannel(c.id, name, 'text'); setName(''); setAdding(false) }}>Create</button></>}>
+          <button className="btn primary" disabled={!name.trim()} onClick={() => { useStore.getState().addChannel(c.id, name, 'text', domainId); setName(''); setAdding(false) }}>Create</button></>}>
           <label className="field"><span>Channel name</span><input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. design-reviews" maxLength={30} /></label>
-          <div className="faint">Lowercase, with dashes instead of spaces.</div>
+          <div className="faint">Lowercase, with dashes instead of spaces.{domainId && ` It goes in the ${c.domains.find((d) => d.id === domainId)?.name} domain.`}</div>
         </Modal>
       )}
     </div>

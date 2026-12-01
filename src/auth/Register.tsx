@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { useStore } from '../core/store'
 import { emailOk, nickOk } from '../core/util'
 import { PassInput } from '../shared/ui'
-import { Hero } from './Hero'
+import { AuthFrame } from './Login'
 
 export function Register() {
   const register = useStore((s) => s.register)
@@ -34,11 +34,9 @@ export function Register() {
   const hint = (k: keyof typeof problems) => touched && problems[k] ? <small className="err" style={{ fontSize: 13 }}>{problems[k]}</small> : null
 
   return (
-    <div className="auth">
-      <Hero />
-      <div className="auth-side">
+    <AuthFrame>
         <form className="auth-card glass" onSubmit={submit} noValidate>
-          <div className="steps" aria-label="Step 1 of 4"><i className="on" /><i /><i /><i /></div>
+          <div className="steps" aria-label="Step 1 of 2"><i className="on" /><i /></div>
           <div>
             <h1 style={{ fontSize: 32 }}>Hey there,</h1>
             <p className="muted" style={{ marginTop: 6 }}>Let's set you up. Takes about a minute.</p>
@@ -51,8 +49,8 @@ export function Register() {
             <input id="reg-nick" className="input" value={f.nickname} onChange={(e) => set('nickname')(e.target.value)} placeholder="A nickname, e.g. byte_aarav" autoComplete="username" />
             {hint('nickname') ?? <small className="faint">This is what people see. Your real name stays private unless you choose otherwise.</small>}
           </label>
-          <label className="field"><span>Mail</span>
-            <input id="reg-mail" className="input" type="email" value={f.email} onChange={(e) => set('email')(e.target.value)} placeholder="you@vitstudent.ac.in" autoComplete="email" />
+          <label className="field"><span>Email</span>
+            <input id="reg-mail" className="input" type="email" value={f.email} onChange={(e) => set('email')(e.target.value)} placeholder="you@example.com" autoComplete="email" />
             {hint('email')}
           </label>
           <div className="field"><span>Password</span>
@@ -67,7 +65,6 @@ export function Register() {
           <button className="btn primary block" disabled={busy} type="submit">Submit <ArrowRight size={18} /></button>
           <button type="button" className="btn ghost" onClick={() => useStore.setState({ screen: 'login' })}><ArrowLeft size={16} /> I already have an account</button>
         </form>
-      </div>
-    </div>
+    </AuthFrame>
   )
 }
