@@ -1,0 +1,681 @@
+import { create } from 'zustand'
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
+import { immer } from 'zustand/middleware/immer'
+import { defaultRoles } from './perms'
+import { makeSeed, type SeedState } from './seed'
+import type {
+  ChannelKind, ClubEvent, CommunityKind, Doc, ID, JoinPolicy, Perm, Post, Priority, Screen, Task, TaskStatus, User, View,
+} from './types'
+import { emailOk, hashPass, inviteCode, nickOk, uid } from './util'
+
+/* ---------- storage that never throws (private mode, blocked storage) ---------- */
+const mem = new Map<string, string>()
+const safeStorage: StateStorage = {
+  getItem: (k) => {
+    try { return localStorage.getItem(k) } catch { return mem.get(k) ?? null }
+  },
+  setItem: (k, v) => {
+    try { localStorage.setItem(k, v) } catch { mem.set(k, v) }
+  },
+  removeItem: (k) => {
+    try { localStorage.removeItem(k) } catch { mem.delete(k) }
+  },
+}
+
+export interface CallState {
+  channelId: ID
+  communityId: ID
+  muted: boolean
+  deafened: boolean
+  camera: boolean
+  sharing: boolean
+  since: number
+}
+
+export interface UIState {
+  screen: Screen
+  meId: ID | null
+  view: View
+  communityId: ID | null
+  channelId: ID | null // selected text channel, or dm:<a>:<b>
+  pendingProfile: { name: string; nickname: string; email: string } | null
+}
+
+type Result = { ok: true } | { ok: false; error: string }
+
+export interface Store extends SeedState, UIState {
+  call: CallState | null
+  // nav
+  go: (view: View, communityId?: ID | null) => void
+  openChannel: (channelId: ID) => void
+  openDM: (otherId: ID) => void
+  // auth
+  login: (idOrEmail: string, pass: string) => Promise<Result>
+  register: (p: { name: string; nickname: string; email: string; pass: string }) => Promise<Result>
+  finishOnboarding: (p: { interests: string[]; languages: string[]; bio: string; age: number | null; gender: string; college: string; year: string }, join: ID[], create?: { name: string; kind: CommunityKind } | null) => void
+  logout: () => void
+  resetDemo: () => void
+  updateProfile: (patch: Partial<Pick<User, 'name' | 'nickname' | 'bio' | 'privacy' | 'interests' | 'hue' | 'languages' | 'age' | 'gender' | 'college' | 'year'>>) => Result
+  // communities
+  createCommunity: (p: { name: string; kind: CommunityKind; tagline: string; tags: string[]; color: string; joinPolicy: JoinPolicy }) => ID
+  joinCommunity: (id: ID, note?: string) => 'joined' | 'requested' | 'already'
+  joinByCode: (code: string) => { ok: boolean; message: string; id?: ID }
+  leaveCommunity: (id: ID) => Result
+  updateCommunity: (id: ID, patch: Partial<{ name: string; tagline: string; description: string; color: string; joinPolicy: JoinPolicy; tags: string[] }>) => void
+  regenerateInvite: (id: ID) => void
+  setAlias: (cid: ID, alias: string) => void
+  approveRequest: (reqId: ID) => void
+  declineRequest: (reqId: ID) => void
+  removeMember: (cid: ID, userId: ID) => void
+  setRole: (cid: ID, userId: ID, roleId: ID) => void
+  togglePerm: (cid: ID, roleId: ID, perm: Perm) => void
+  addRole: (cid: ID, name: string, color: string) => void
+  deleteRole: (cid: ID, roleId: ID) => void
+  addChannel: (cid: ID, name: string, kind: ChannelKind) => void
+  deleteChannel: (cid: ID, channelId: ID) => void
+  // tasks
+  addTask: (p: { communityId: ID; title: string; description?: string; priority?: Priority; assigneeIds?: ID[]; due?: string | null; labels?: string[]; status?: TaskStatus }) => ID
+  updateTask: (id: ID, patch: Partial<Pick<Task, 'title' | 'description' | 'priority' | 'assigneeIds' | 'due' | 'labels' | 'status'>>) => void
+  deleteTask: (id: ID) => void
+  addChecklistItem: (taskId: ID, text: string) => void
+  toggleChecklistItem: (taskId: ID, itemId: ID) => void
+  addTaskComment: (taskId: ID, text: string) => void
+  // chat
+  sendMessage: (channelId: ID, text: string) => void
+  toggleReaction: (msgId: ID, emoji: string) => void
+  deleteMessage: (msgId: ID) => void
+  // posts
+  addPost: (cid: ID, text: string, kind: Post['kind'], poll?: string[]) => void
+  toggleLike: (postId: ID) => void
+  addComment: (postId: ID, text: string) => void
+  togglePin: (postId: ID) => void
+  deletePost: (postId: ID) => void
+  vote: (postId: ID, optionId: ID) => void
+  // docs
+  addDoc: (p: Omit<Doc, 'id' | 'at' | 'uploadedBy'>) => void
+  updateNote: (id: ID, content: string, name?: string) => void
+  deleteDoc: (id: ID) => void
+  addFolder: (cid: ID, name: string) => void
+  // events
+  addEvent: (p: Omit<ClubEvent, 'id' | 'going' | 'createdBy'>) => void
+  toggleGoing: (eventId: ID) => void
+  deleteEvent: (eventId: ID) => void
+  // calls
+  joinCall: (communityId: ID, channelId: ID) => void
+  leaveCall: () => void
+  toggleCall: (k: 'muted' | 'deafened' | 'camera' | 'sharing') => void
+  // friends
+  sendFriendRequest: (nickname: string) => Result
+  sendFriendRequestTo: (userId: ID) => Result
+  acceptFriend: (reqId: ID) => void
+  declineFriend: (reqId: ID) => void
+  removeFriend: (userId: ID) => void
+  // notices
+  markAllRead: () => void
+  readNotice: (id: ID) => void
+}
+
+const initialUI: UIState = { screen: 'login', meId: null, view: 'home', communityId: null, channelId: null, pendingProfile: null }
+
+/* ---------- pure helpers usable from components ---------- */
+export function membership(s: SeedState, cid: ID, userId: ID | null) {
+  if (!userId) return undefined
+  return s.memberships.find((m) => m.communityId === cid && m.userId === userId)
+}
+
+export function roleOf(s: SeedState, cid: ID, userId: ID | null) {
+  const m = membership(s, cid, userId)
+  if (!m) return undefined
+  const c = s.communities.find((x) => x.id === cid)
+  return c?.roles.find((r) => r.id === m.roleId)
+}
+
+export function can(s: SeedState, cid: ID | null, userId: ID | null, perm: Perm) {
+  if (!cid) return false
+  return !!roleOf(s, cid, userId)?.perms.includes(perm)
+}
+
+export const isHead = (s: SeedState, cid: ID, userId: ID | null) => roleOf(s, cid, userId)?.rank === 0
+
+export function areFriends(s: SeedState, a: ID, b: ID) {
+  return s.friends.some(([x, y]) => (x === a && y === b) || (x === b && y === a))
+}
+
+/** The name `viewer` sees for `target`. Inside a community it is the member name; real names follow the target's privacy. */
+export function nameFor(s: SeedState, viewer: ID | null, target: ID, cid?: ID | null) {
+  const u = s.users.find((x) => x.id === target)
+  if (!u) return { display: 'Former member', real: null as string | null, nickname: '' }
+  const alias = cid ? membership(s, cid, target)?.alias : undefined
+  const display = alias || u.nickname
+  let showReal = viewer === target || u.privacy === 'everyone'
+  if (!showReal && viewer && u.privacy === 'friends' && areFriends(s, viewer, target)) showReal = true
+  if (!showReal && viewer && cid && isHead(s, cid, viewer)) showReal = true
+  return { display, real: showReal ? u.name : null, nickname: u.nickname }
+}
+
+export const dmKey = (a: ID, b: ID) => 'dm:' + [a, b].sort().join(':')
+
+export const STORAGE_KEY = 'dax1-data'
+
+export const useStore = create<Store>()(
+  persist(
+    immer((set, get) => {
+      const notify = (s: SeedState, userId: ID, text: string, link?: { communityId?: ID; view?: string }) => {
+        if (userId === get().meId && !link) return
+        s.notices.unshift({ id: uid('n'), userId, text, at: Date.now(), read: false, link })
+      }
+      const me = () => get().meId
+      const nm = (s: SeedState, userId: ID, cid?: ID) => nameFor(s, null, userId, cid).display
+
+      return {
+        ...makeSeed(),
+        ...initialUI,
+        call: null,
+
+        go: (view, communityId) =>
+          set((s) => {
+            s.view = view
+            if (communityId !== undefined) s.communityId = communityId
+            if (view.startsWith('c:') && s.communityId) {
+              const c = s.communities.find((x) => x.id === s.communityId)
+              const cur = c?.channels.find((ch) => ch.id === s.channelId)
+              if (view === 'c:chat' && (!cur || cur.kind !== 'text')) s.channelId = c?.channels.find((ch) => ch.kind === 'text')?.id ?? null
+            }
+          }),
+        openChannel: (channelId) => set((s) => { s.channelId = channelId }),
+        openDM: (otherId) =>
+          set((s) => {
+            s.view = 'friends'
+            s.communityId = null
+            s.channelId = dmKey(s.meId!, otherId)
+          }),
+
+        login: async (idOrEmail, pass) => {
+          const q = idOrEmail.trim().toLowerCase()
+          if (!q || !pass) return { ok: false, error: 'Enter your nickname or email and your password.' }
+          const u = get().users.find((x) => x.nickname.toLowerCase() === q || x.email.toLowerCase() === q)
+          if (!u) return { ok: false, error: 'No account with that nickname or email.' }
+          const h = await hashPass(pass)
+          if (h !== u.pass) return { ok: false, error: 'That password is not right.' }
+          set((s) => {
+            s.meId = u.id
+            s.screen = 'app'
+            s.view = 'home'
+            s.communityId = null
+            s.channelId = null
+          })
+          return { ok: true }
+        },
+
+        register: async ({ name, nickname, email, pass }) => {
+          name = name.trim(); nickname = nickname.trim(); email = email.trim().toLowerCase()
+          if (name.length < 2) return { ok: false, error: 'Please enter your name.' }
+          if (!nickOk(nickname)) return { ok: false, error: 'Nickname: 3 to 20 letters, numbers, dots or underscores.' }
+          if (!emailOk(email)) return { ok: false, error: 'That email does not look right.' }
+          if (pass.length < 8) return { ok: false, error: 'Password needs at least 8 characters.' }
+          const s0 = get()
+          if (s0.users.some((u) => u.nickname.toLowerCase() === nickname.toLowerCase())) return { ok: false, error: 'That nickname is taken.' }
+          if (s0.users.some((u) => u.email === email)) return { ok: false, error: 'An account with that email already exists. Sign in instead.' }
+          const h = await hashPass(pass)
+          const id = uid('u')
+          set((s) => {
+            s.users.push({ id, name, nickname, email, pass: h, hue: Math.floor(Math.random() * 360), bio: '', interests: [], privacy: 'friends', languages: [], age: null, gender: '', college: '', year: '', createdAt: Date.now() })
+            s.meId = id
+            s.screen = 'onboarding'
+          })
+          return { ok: true }
+        },
+
+        finishOnboarding: (p, join, create) => {
+          const interests = p.interests
+          set((s) => {
+            const u = s.users.find((x) => x.id === s.meId)
+            if (u) Object.assign(u, p)
+          })
+          for (const id of join) get().joinCommunity(id, 'Joined from onboarding')
+          let newId: ID | null = null
+          if (create && create.name.trim()) {
+            newId = get().createCommunity({
+              name: create.name.trim(), kind: create.kind, tagline: create.kind === 'club' ? 'A new club on dax' : 'A new hangout', tags: interests.slice(0, 3),
+              color: ['#4f8cff', '#f472b6', '#22c55e', '#f5b544', '#a78bfa', '#14b8a6'][Math.floor(Math.random() * 6)]!,
+              joinPolicy: create.kind === 'club' ? 'approval' : 'open',
+            })
+          }
+          set((s) => {
+            s.screen = 'app'
+            s.view = newId ? 'c:about' : 'home'
+            s.communityId = newId
+          })
+        },
+
+        logout: () => set((s) => { Object.assign(s, initialUI); s.call = null }),
+
+        resetDemo: () => set((s) => { Object.assign(s, makeSeed(), initialUI); s.call = null }),
+
+        updateProfile: (patch) => {
+          const id = me()
+          if (!id) return { ok: false, error: 'Not signed in' }
+          if (patch.nickname !== undefined) {
+            if (!nickOk(patch.nickname)) return { ok: false, error: 'Nickname: 3 to 20 letters, numbers, dots or underscores.' }
+            if (get().users.some((u) => u.id !== id && u.nickname.toLowerCase() === patch.nickname!.toLowerCase())) return { ok: false, error: 'That nickname is taken.' }
+          }
+          if (patch.name !== undefined && patch.name.trim().length < 2) return { ok: false, error: 'Please enter your name.' }
+          set((s) => { Object.assign(s.users.find((u) => u.id === id)!, patch) })
+          return { ok: true }
+        },
+
+        createCommunity: (p) => {
+          const id = uid('c')
+          set((s) => {
+            s.communities.push({
+              id, name: p.name.trim(), kind: p.kind, tagline: p.tagline.trim(), description: '', tags: p.tags, color: p.color,
+              joinPolicy: p.joinPolicy, inviteCode: inviteCode(), roles: defaultRoles(p.kind), folders: ['General'], createdBy: s.meId!, createdAt: Date.now(),
+              channels: [
+                { id: id + '-ann', name: 'announcements', kind: 'text', topic: 'Only heads and core can post here', headsOnly: true },
+                { id: id + '-gen', name: 'general', kind: 'text', topic: 'Say hi' },
+                { id: id + '-v1', name: 'Lounge', kind: 'voice' },
+              ],
+            })
+            const meU = s.users.find((u) => u.id === s.meId)!
+            s.memberships.push({ communityId: id, userId: s.meId!, roleId: 'head', alias: meU.nickname, joinedAt: Date.now() })
+            s.posts.unshift({ id: uid('p'), communityId: id, authorId: s.meId!, kind: 'announcement', text: `Welcome to ${p.name.trim()}! Share the invite code with your people to get started.`, at: Date.now(), likes: [], comments: [], pinned: true })
+          })
+          return id
+        },
+
+        joinCommunity: (id, note = '') => {
+          const s0 = get()
+          const meId = s0.meId!
+          if (membership(s0, id, meId)) return 'already'
+          const c = s0.communities.find((x) => x.id === id)
+          if (!c) return 'already'
+          if (c.joinPolicy === 'open') {
+            set((s) => {
+              const u = s.users.find((x) => x.id === meId)!
+              s.memberships.push({ communityId: id, userId: meId, roleId: 'member', alias: u.nickname, joinedAt: Date.now() })
+            })
+            return 'joined'
+          }
+          if (s0.joinRequests.some((r) => r.communityId === id && r.userId === meId)) return 'requested'
+          set((s) => {
+            s.joinRequests.push({ id: uid('jr'), communityId: id, userId: meId, note, at: Date.now() })
+            const u = s.users.find((x) => x.id === meId)!
+            for (const m of s.memberships.filter((m) => m.communityId === id)) {
+              if (can(s, id, m.userId, 'approve_members')) notify(s, m.userId, `${u.nickname} asked to join ${c.name}`, { communityId: id, view: 'c:members' })
+            }
+          })
+          return 'requested'
+        },
+
+        joinByCode: (code) => {
+          const c = get().communities.find((x) => x.inviteCode.toLowerCase() === code.trim().toLowerCase())
+          if (!c) return { ok: false, message: 'No community has that invite code.' }
+          if (membership(get(), c.id, me())) return { ok: true, message: `You are already in ${c.name}.`, id: c.id }
+          // an invite code skips approval
+          set((s) => {
+            const u = s.users.find((x) => x.id === s.meId)!
+            s.memberships.push({ communityId: c.id, userId: s.meId!, roleId: 'member', alias: u.nickname, joinedAt: Date.now() })
+            s.joinRequests = s.joinRequests.filter((r) => !(r.communityId === c.id && r.userId === s.meId))
+          })
+          return { ok: true, message: `You joined ${c.name}.`, id: c.id }
+        },
+
+        leaveCommunity: (id) => {
+          const s0 = get()
+          const meId = s0.meId!
+          if (isHead(s0, id, meId)) {
+            const heads = s0.memberships.filter((m) => m.communityId === id && m.roleId === 'head')
+            if (heads.length < 2) return { ok: false, error: 'You are the only head. Make someone else head before leaving.' }
+          }
+          set((s) => {
+            s.memberships = s.memberships.filter((m) => !(m.communityId === id && m.userId === meId))
+            if (s.communityId === id) { s.communityId = null; s.view = 'home'; s.channelId = null }
+            if (s.call?.communityId === id) s.call = null
+          })
+          return { ok: true }
+        },
+
+        updateCommunity: (id, patch) => set((s) => { Object.assign(s.communities.find((c) => c.id === id)!, patch) }),
+        regenerateInvite: (id) => set((s) => { s.communities.find((c) => c.id === id)!.inviteCode = inviteCode() }),
+
+        setAlias: (cid, alias) =>
+          set((s) => {
+            const m = membership(s, cid, s.meId)
+            if (m && alias.trim()) m.alias = alias.trim().slice(0, 24)
+          }),
+
+        approveRequest: (reqId) =>
+          set((s) => {
+            const r = s.joinRequests.find((x) => x.id === reqId)
+            if (!r || !can(s, r.communityId, s.meId, 'approve_members')) return
+            const u = s.users.find((x) => x.id === r.userId)!
+            if (!membership(s, r.communityId, r.userId)) s.memberships.push({ communityId: r.communityId, userId: r.userId, roleId: 'member', alias: u.nickname, joinedAt: Date.now() })
+            s.joinRequests = s.joinRequests.filter((x) => x.id !== reqId)
+            const c = s.communities.find((x) => x.id === r.communityId)!
+            notify(s, r.userId, `You were accepted into ${c.name}`, { communityId: c.id, view: 'c:about' })
+          }),
+        declineRequest: (reqId) =>
+          set((s) => {
+            const r = s.joinRequests.find((x) => x.id === reqId)
+            if (!r || !can(s, r.communityId, s.meId, 'approve_members')) return
+            s.joinRequests = s.joinRequests.filter((x) => x.id !== reqId)
+          }),
+
+        removeMember: (cid, userId) =>
+          set((s) => {
+            if (!can(s, cid, s.meId, 'remove_members') || userId === s.meId) return
+            const myRank = roleOf(s, cid, s.meId)!.rank
+            const theirRank = roleOf(s, cid, userId)?.rank ?? 99
+            if (theirRank <= myRank) return // can only remove people below you
+            s.memberships = s.memberships.filter((m) => !(m.communityId === cid && m.userId === userId))
+            for (const t of s.tasks) if (t.communityId === cid) t.assigneeIds = t.assigneeIds.filter((a) => a !== userId)
+          }),
+
+        setRole: (cid, userId, roleId) =>
+          set((s) => {
+            if (!can(s, cid, s.meId, 'manage_roles')) return
+            const m = membership(s, cid, userId)
+            if (!m) return
+            const myRank = roleOf(s, cid, s.meId)!.rank
+            const c = s.communities.find((x) => x.id === cid)!
+            const target = c.roles.find((r) => r.id === roleId)
+            const current = c.roles.find((r) => r.id === m.roleId)
+            if (!target || !current) return
+            // only a head can create or demote heads; nobody can raise someone above themselves
+            if (target.rank < myRank || (current.rank <= myRank && myRank !== 0)) return
+            if (current.rank === 0 && target.rank !== 0) {
+              const heads = s.memberships.filter((x) => x.communityId === cid && x.roleId === 'head')
+              if (heads.length < 2) return // always keep one head
+            }
+            m.roleId = roleId
+            notify(s, userId, `You are now ${target.name} in ${c.name}`, { communityId: cid, view: 'c:members' })
+          }),
+
+        togglePerm: (cid, roleId, perm) =>
+          set((s) => {
+            if (!can(s, cid, s.meId, 'manage_roles')) return
+            const r = s.communities.find((c) => c.id === cid)!.roles.find((x) => x.id === roleId)
+            if (!r || r.locked) return
+            r.perms = r.perms.includes(perm) ? r.perms.filter((p) => p !== perm) : [...r.perms, perm]
+          }),
+        addRole: (cid, name, color) =>
+          set((s) => {
+            if (!can(s, cid, s.meId, 'manage_roles') || !name.trim()) return
+            const c = s.communities.find((x) => x.id === cid)!
+            const rank = Math.max(...c.roles.map((r) => r.rank)) // sits just above the lowest role
+            for (const r of c.roles) if (r.rank >= rank) r.rank += 1
+            c.roles.push({ id: uid('r'), name: name.trim().slice(0, 24), color, rank, perms: ['start_calls'] })
+            c.roles.sort((a, b) => a.rank - b.rank)
+          }),
+        deleteRole: (cid, roleId) =>
+          set((s) => {
+            if (!can(s, cid, s.meId, 'manage_roles')) return
+            const c = s.communities.find((x) => x.id === cid)!
+            const r = c.roles.find((x) => x.id === roleId)
+            if (!r || r.locked || roleId === 'member') return
+            for (const m of s.memberships) if (m.communityId === cid && m.roleId === roleId) m.roleId = 'member'
+            c.roles = c.roles.filter((x) => x.id !== roleId)
+          }),
+
+        addChannel: (cid, name, kind) =>
+          set((s) => {
+            if (!can(s, cid, s.meId, 'manage_channels')) return
+            const clean = kind === 'text' ? name.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') : name.trim()
+            if (!clean) return
+            const id = uid(cid + '-ch')
+            s.communities.find((c) => c.id === cid)!.channels.push({ id, name: clean.slice(0, 30), kind })
+            if (kind === 'text') s.channelId = id
+          }),
+        deleteChannel: (cid, channelId) =>
+          set((s) => {
+            if (!can(s, cid, s.meId, 'manage_channels')) return
+            const c = s.communities.find((x) => x.id === cid)!
+            if (c.channels.filter((x) => x.kind === 'text').length <= 1 && c.channels.find((x) => x.id === channelId)?.kind === 'text') return
+            c.channels = c.channels.filter((x) => x.id !== channelId)
+            s.messages = s.messages.filter((m) => m.channelId !== channelId)
+            if (s.channelId === channelId) s.channelId = c.channels.find((x) => x.kind === 'text')?.id ?? null
+            if (s.call?.channelId === channelId) s.call = null
+          }),
+
+        addTask: (p) => {
+          const id = uid('t')
+          set((s) => {
+            const meId = s.meId!
+            const assignees = can(s, p.communityId, meId, 'assign_tasks') ? p.assigneeIds ?? [] : [meId]
+            s.tasks.unshift({
+              id, communityId: p.communityId, title: p.title.trim(), description: p.description?.trim() ?? '', status: p.status ?? 'todo', priority: p.priority ?? 'medium',
+              assigneeIds: assignees, createdBy: meId, due: p.due ?? null, labels: p.labels ?? [], checklist: [], comments: [], createdAt: Date.now(),
+            })
+            const c = s.communities.find((x) => x.id === p.communityId)!
+            for (const a of assignees) if (a !== meId) notify(s, a, `${nm(s, meId, c.id)} assigned you "${p.title.trim()}" in ${c.name}`, { communityId: c.id, view: 'c:tasks' })
+          })
+          return id
+        },
+        updateTask: (id, patch) =>
+          set((s) => {
+            const t = s.tasks.find((x) => x.id === id)
+            if (!t) return
+            const meId = s.meId!
+            const mine = t.assigneeIds.includes(meId) || t.createdBy === meId
+            const manage = can(s, t.communityId, meId, 'manage_tasks')
+            if (!mine && !manage) return
+            if (patch.assigneeIds && !can(s, t.communityId, meId, 'assign_tasks')) delete patch.assigneeIds
+            if (patch.assigneeIds) {
+              const added = patch.assigneeIds.filter((a) => !t.assigneeIds.includes(a))
+              const c = s.communities.find((x) => x.id === t.communityId)!
+              for (const a of added) if (a !== meId) notify(s, a, `${nm(s, meId, c.id)} assigned you "${t.title}" in ${c.name}`, { communityId: c.id, view: 'c:tasks' })
+            }
+            Object.assign(t, patch)
+          }),
+        deleteTask: (id) =>
+          set((s) => {
+            const t = s.tasks.find((x) => x.id === id)
+            if (!t) return
+            if (t.createdBy !== s.meId && !can(s, t.communityId, s.meId, 'manage_tasks')) return
+            s.tasks = s.tasks.filter((x) => x.id !== id)
+          }),
+        addChecklistItem: (taskId, text) =>
+          set((s) => {
+            const t = s.tasks.find((x) => x.id === taskId)
+            if (t && text.trim()) t.checklist.push({ id: uid('ck'), text: text.trim(), done: false })
+          }),
+        toggleChecklistItem: (taskId, itemId) =>
+          set((s) => {
+            const i = s.tasks.find((x) => x.id === taskId)?.checklist.find((c) => c.id === itemId)
+            if (i) i.done = !i.done
+          }),
+        addTaskComment: (taskId, text) =>
+          set((s) => {
+            const t = s.tasks.find((x) => x.id === taskId)
+            if (t && text.trim()) t.comments.push({ id: uid('tc'), authorId: s.meId!, text: text.trim(), at: Date.now() })
+          }),
+
+        sendMessage: (channelId, text) =>
+          set((s) => {
+            if (!text.trim()) return
+            if (!channelId.startsWith('dm:')) {
+              const c = s.communities.find((x) => x.channels.some((ch) => ch.id === channelId))
+              const ch = c?.channels.find((x) => x.id === channelId)
+              if (!c || !membership(s, c.id, s.meId)) return
+              if (ch?.headsOnly && !can(s, c.id, s.meId, 'post_announcements')) return
+            }
+            s.messages.push({ id: uid('m'), channelId, authorId: s.meId!, text: text.trim().slice(0, 2000), at: Date.now(), reactions: {} })
+          }),
+        toggleReaction: (msgId, emoji) =>
+          set((s) => {
+            const m = s.messages.find((x) => x.id === msgId)
+            if (!m) return
+            const list = m.reactions[emoji] ?? []
+            const meId = s.meId!
+            m.reactions[emoji] = list.includes(meId) ? list.filter((x) => x !== meId) : [...list, meId]
+            if (m.reactions[emoji]!.length === 0) delete m.reactions[emoji]
+          }),
+        deleteMessage: (msgId) =>
+          set((s) => {
+            const m = s.messages.find((x) => x.id === msgId)
+            if (!m) return
+            const c = s.communities.find((x) => x.channels.some((ch) => ch.id === m.channelId))
+            if (m.authorId !== s.meId && !(c && can(s, c.id, s.meId, 'pin_posts'))) return
+            s.messages = s.messages.filter((x) => x.id !== msgId)
+          }),
+
+        addPost: (cid, text, kind, poll) =>
+          set((s) => {
+            if (!text.trim() || !membership(s, cid, s.meId)) return
+            if (kind === 'announcement' && !can(s, cid, s.meId, 'post_announcements')) kind = 'post'
+            const opts = (poll ?? []).map((o) => o.trim()).filter(Boolean)
+            s.posts.unshift({
+              id: uid('p'), communityId: cid, authorId: s.meId!, kind, text: text.trim(), at: Date.now(), likes: [], comments: [], pinned: false,
+              poll: opts.length >= 2 ? { options: opts.map((t) => ({ id: uid('o'), text: t, votes: [] })) } : undefined,
+            })
+          }),
+        toggleLike: (postId) =>
+          set((s) => {
+            const p = s.posts.find((x) => x.id === postId)
+            if (!p) return
+            const meId = s.meId!
+            p.likes = p.likes.includes(meId) ? p.likes.filter((x) => x !== meId) : [...p.likes, meId]
+          }),
+        addComment: (postId, text) =>
+          set((s) => {
+            const p = s.posts.find((x) => x.id === postId)
+            if (p && text.trim()) p.comments.push({ id: uid('pc'), authorId: s.meId!, text: text.trim(), at: Date.now() })
+          }),
+        togglePin: (postId) =>
+          set((s) => {
+            const p = s.posts.find((x) => x.id === postId)
+            if (p && can(s, p.communityId, s.meId, 'pin_posts')) p.pinned = !p.pinned
+          }),
+        deletePost: (postId) =>
+          set((s) => {
+            const p = s.posts.find((x) => x.id === postId)
+            if (p && (p.authorId === s.meId || can(s, p.communityId, s.meId, 'pin_posts'))) s.posts = s.posts.filter((x) => x.id !== postId)
+          }),
+        vote: (postId, optionId) =>
+          set((s) => {
+            const p = s.posts.find((x) => x.id === postId)
+            if (!p?.poll) return
+            const meId = s.meId!
+            const already = p.poll.options.find((o) => o.id === optionId)?.votes.includes(meId)
+            for (const o of p.poll.options) o.votes = o.votes.filter((v) => v !== meId)
+            if (!already) p.poll.options.find((o) => o.id === optionId)?.votes.push(meId)
+          }),
+
+        addDoc: (p) =>
+          set((s) => {
+            if (!membership(s, p.communityId, s.meId)) return
+            s.docs.unshift({ ...p, id: uid('d'), at: Date.now(), uploadedBy: s.meId! })
+          }),
+        updateNote: (id, content, name) =>
+          set((s) => {
+            const d = s.docs.find((x) => x.id === id)
+            if (!d || d.kind !== 'note') return
+            if (d.uploadedBy !== s.meId && !can(s, d.communityId, s.meId, 'manage_docs')) return
+            d.content = content
+            d.size = content.length
+            if (name?.trim()) d.name = name.trim()
+            d.at = Date.now()
+          }),
+        deleteDoc: (id) =>
+          set((s) => {
+            const d = s.docs.find((x) => x.id === id)
+            if (d && (d.uploadedBy === s.meId || can(s, d.communityId, s.meId, 'manage_docs'))) s.docs = s.docs.filter((x) => x.id !== id)
+          }),
+        addFolder: (cid, name) =>
+          set((s) => {
+            const c = s.communities.find((x) => x.id === cid)
+            if (c && name.trim() && can(s, cid, s.meId, 'manage_docs') && !c.folders.includes(name.trim())) c.folders.push(name.trim().slice(0, 30))
+          }),
+
+        addEvent: (p) =>
+          set((s) => {
+            if (!can(s, p.communityId, s.meId, 'manage_events') || !p.title.trim()) return
+            s.events.push({ ...p, title: p.title.trim(), id: uid('e'), going: [s.meId!], createdBy: s.meId! })
+          }),
+        toggleGoing: (eventId) =>
+          set((s) => {
+            const e = s.events.find((x) => x.id === eventId)
+            if (!e) return
+            const meId = s.meId!
+            e.going = e.going.includes(meId) ? e.going.filter((x) => x !== meId) : [...e.going, meId]
+          }),
+        deleteEvent: (eventId) =>
+          set((s) => {
+            const e = s.events.find((x) => x.id === eventId)
+            if (e && can(s, e.communityId, s.meId, 'manage_events')) s.events = s.events.filter((x) => x.id !== eventId)
+          }),
+
+        joinCall: (communityId, channelId) =>
+          set((s) => {
+            if (!can(s, communityId, s.meId, 'start_calls') && !membership(s, communityId, s.meId)) return
+            s.call = { communityId, channelId, muted: false, deafened: false, camera: false, sharing: false, since: Date.now() }
+          }),
+        leaveCall: () => set((s) => { s.call = null }),
+        toggleCall: (k) =>
+          set((s) => {
+            if (!s.call) return
+            s.call[k] = !s.call[k]
+            if (k === 'deafened' && s.call.deafened) s.call.muted = true
+          }),
+
+        sendFriendRequest: (nickname) => {
+          const q = nickname.trim().replace(/^@/, '').toLowerCase()
+          const u = get().users.find((x) => x.nickname.toLowerCase() === q)
+          if (!u) return { ok: false, error: 'Nobody has that nickname.' }
+          return get().sendFriendRequestTo(u.id)
+        },
+        sendFriendRequestTo: (userId) => {
+          const s0 = get()
+          const meId = s0.meId!
+          if (userId === meId) return { ok: false, error: 'That is you.' }
+          if (areFriends(s0, meId, userId)) return { ok: false, error: 'You are already friends.' }
+          const incoming = s0.friendRequests.find((r) => r.from === userId && r.to === meId)
+          if (incoming) { get().acceptFriend(incoming.id); return { ok: true } }
+          if (s0.friendRequests.some((r) => r.from === meId && r.to === userId)) return { ok: false, error: 'Request already sent.' }
+          set((s) => {
+            s.friendRequests.push({ id: uid('fr'), from: meId, to: userId, at: Date.now() })
+            const meU = s.users.find((x) => x.id === meId)!
+            notify(s, userId, `${meU.nickname} sent you a friend request`, { view: 'friends' })
+          })
+          return { ok: true }
+        },
+        acceptFriend: (reqId) =>
+          set((s) => {
+            const r = s.friendRequests.find((x) => x.id === reqId)
+            if (!r || r.to !== s.meId) return
+            s.friends.push([r.from, r.to])
+            s.friendRequests = s.friendRequests.filter((x) => x.id !== reqId)
+          }),
+        declineFriend: (reqId) =>
+          set((s) => {
+            const r = s.friendRequests.find((x) => x.id === reqId)
+            if (r && (r.to === s.meId || r.from === s.meId)) s.friendRequests = s.friendRequests.filter((x) => x.id !== reqId)
+          }),
+        removeFriend: (userId) =>
+          set((s) => {
+            const a = s.meId!
+            s.friends = s.friends.filter(([x, y]) => !((x === a && y === userId) || (x === userId && y === a)))
+          }),
+
+        markAllRead: () => set((s) => { for (const n of s.notices) if (n.userId === s.meId) n.read = true }),
+        readNotice: (id) => set((s) => { const n = s.notices.find((x) => x.id === id); if (n) n.read = true }),
+      }
+    }),
+    {
+      name: STORAGE_KEY,
+      version: 1,
+      storage: createJSONStorage(() => safeStorage),
+      partialize: (s) => {
+        // functions and the live call are not saved
+        const { call: _call, ...rest } = s
+        return Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v !== 'function')) as unknown as Store
+      },
+    },
+  ),
+)
+
+/* ---------- convenience hooks ---------- */
+export const useMe = () => useStore((s) => s.users.find((u) => u.id === s.meId) ?? null)
+export const useCommunity = () => useStore((s) => s.communities.find((c) => c.id === s.communityId) ?? null)
+export const useCan = (perm: Perm, cid?: ID | null) =>
+  useStore((s) => can(s, cid === undefined ? s.communityId : cid, s.meId, perm))
