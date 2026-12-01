@@ -1,104 +1,50 @@
-import { ChevronLeft, ChevronRight, Copy, LogOut, Pause, Play, UserPlus } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChevronRight, Copy, LogOut, UserPlus } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { COMMUNITY_NAV, DomainBar, Name, UserAvatar, VerifyBadge } from '../app/common'
 import { can, levelOf, pointsOf, roleOf, useCommunity, useStore } from '../core/store'
 import type { View } from '../core/types'
 import { eventWhen } from '../core/util'
 import { Confirm, toast } from '../shared/ui'
+import { Wheel } from '../shared/Wheel'
 import { PostCard } from './Posts'
-
-function useMedia(q: string) {
-  const get = () => { try { return window.matchMedia(q).matches } catch { return false } }
-  const [m, setM] = useState(get)
-  useEffect(() => {
-    let mq: MediaQueryList
-    try { mq = window.matchMedia(q) } catch { return }
-    const h = () => setM(mq.matches)
-    mq.addEventListener('change', h)
-    return () => mq.removeEventListener('change', h)
-  }, [q])
-  return m
-}
 
 interface RingItem { view: View; label: string; icon: ReactNode; text: string; stat: string }
 
-/** "Rotational floating options": the community's functions on a slowly turning ring. */
+/** The community's functions on a 3D wheel: swipe or drag it, it ticks as cards pass, and turns slowly by itself until touched. */
 export function Ring({ items, onOpen }: { items: RingItem[]; onOpen: (v: View) => void }) {
-  const reduce = useMedia('(prefers-reduced-motion: reduce)')
-  const narrow = useMedia('(max-width: 640px)')
   const [idx, setIdx] = useState(0)
-  const [paused, setPaused] = useState(false)
-  const [hover, setHover] = useState(false)
-  const [drag, setDrag] = useState<{ x: number; base: number; dx: number } | null>(null)
-  const moved = useRef(false)
-  const n = items.length
-  const step = 360 / n
-  const radius = Math.round(118 / Math.tan(Math.PI / n)) + 30
-
-  useEffect(() => {
-    if (reduce || paused || hover || drag || narrow) return
-    const t = setInterval(() => setIdx((i) => i + 1), 3600)
-    return () => clearInterval(t)
-  }, [reduce, paused, hover, drag, narrow])
-
-  if (narrow) {
-    return (
-      <div className="ring-flat">
-        {items.map((it) => <RingCard key={it.view} it={it} onClick={() => onOpen(it.view)} />)}
-      </div>
-    )
-  }
-
-  const angle = -idx * step + (drag ? drag.dx / 3 : 0)
-  const front = ((Math.round(-angle / step) % n) + n) % n
-
+  const cur = items[idx] ?? items[0]!
   return (
-    <div className="ring-wrap glass"
-      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      onPointerDown={(e) => { if ((e.target as HTMLElement).closest('.ring-ctrl')) return; moved.current = false; setDrag({ x: e.clientX, base: idx, dx: 0 }) }}
-      onPointerMove={(e) => { if (drag) { const dx = e.clientX - drag.x; if (Math.abs(dx) > 6) moved.current = true; setDrag({ ...drag, dx }) } }}
-      onPointerUp={() => { if (drag) { setIdx(drag.base - Math.round(drag.dx / 3 / step)); setDrag(null) } }}
-      onPointerCancel={() => setDrag(null)}
-      onKeyDown={(e) => { if (e.key === 'ArrowLeft') setIdx(idx - 1); if (e.key === 'ArrowRight') setIdx(idx + 1) }}
-      role="region" aria-roledescription="carousel" aria-label="Community functions">
-      <div className="ring-floor" />
-      <div className="ring-float">
-        <div className={'ring' + (drag ? ' dragging' : '')} style={{ transform: `translateZ(-${radius}px) rotateY(${angle}deg)` }}>
-          {items.map((it, i) => (
-            <RingCard key={it.view} it={it} front={i === front}
-              style={{ transform: `rotateY(${i * step}deg) translateZ(${radius}px)` }}
-              onClick={() => {
-                if (moved.current) return
-                if (i === front) onOpen(it.view)
-                else {
-                  // rotate the shortest way to the clicked card
-                  let d = i - front
-                  if (d > n / 2) d -= n
-                  if (d < -n / 2) d += n
-                  setIdx(idx + d)
-                }
-              }} />
-          ))}
-        </div>
-      </div>
+    <div className="ring-wrap glass">
+      <Wheel
+        id="function-wheel"
+        label="Community functions. Swipe or use the arrow keys to roll, Enter to open."
+        count={items.length}
+        cardClass="ring-card"
+        cardHeight={240}
+        maxCard={230}
+        autoSpin
+        tilt={-9}
+        height={380}
+        onIndex={setIdx}
+        onOpen={(i) => onOpen(items[i]!.view)}
+        render={(i) => <RingCard it={items[i]!} />}
+      />
       <div className="ring-ctrl">
-        <button className="icon-btn glass" onClick={() => setIdx(idx - 1)} aria-label="Previous"><ChevronLeft size={18} /></button>
-        <button className="btn sm glass" onClick={() => onOpen(items[front]!.view)}>Open {items[front]!.label}</button>
-        {!reduce && <button className="icon-btn glass" onClick={() => setPaused(!paused)} aria-label={paused ? 'Resume rotation' : 'Pause rotation'}>{paused ? <Play size={16} /> : <Pause size={16} />}</button>}
-        <button className="icon-btn glass" onClick={() => setIdx(idx + 1)} aria-label="Next"><ChevronRight size={18} /></button>
+        <button className="btn sm primary" onClick={() => onOpen(cur.view)}>Open {cur.label} <ChevronRight size={15} /></button>
       </div>
     </div>
   )
 }
 
-function RingCard({ it, onClick, style, front }: { it: RingItem; onClick: () => void; style?: React.CSSProperties; front?: boolean }) {
+function RingCard({ it }: { it: RingItem }) {
   return (
-    <button className="ring-card" style={{ ...style, opacity: front === false ? 0.82 : 1 }} onClick={onClick} tabIndex={front === false ? -1 : 0} aria-label={`${it.label}: ${it.stat}`}>
+    <>
       <span className="rc-icon">{it.icon}</span>
       <h3>{it.label}</h3>
       <p>{it.text}</p>
       <div className="rc-stat"><span>{it.stat}</span><ChevronRight size={16} /></div>
-    </button>
+    </>
   )
 }
 
