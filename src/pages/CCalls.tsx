@@ -72,7 +72,7 @@ export function CCalls() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Calls</h1><p>Drop into a room to talk. Calls are a preview here: audio and video come when we connect the backend.</p></div>
+        <div><h1>Calls</h1></div>
         {canManage && <button className="btn" onClick={() => setAdding(true)}><Plus size={16} /> New room</button>}
       </div>
 

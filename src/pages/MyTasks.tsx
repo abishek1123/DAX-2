@@ -1,59 +1,41 @@
-import { Award, FileUp, Hand, Volume2, VolumeX } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Award, Dices, Hand } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { UserAvatar } from '../app/common'
-import { usePrefs } from '../core/prefs'
 import { levelOf, pointsOf, useMe, useStore } from '../core/store'
 import type { Community, ID, Task } from '../core/types'
 import { dueLabel } from '../core/util'
 import { CBadge, Empty } from '../shared/ui'
-import { Wheel } from '../shared/Wheel'
+import { Wheel, type WheelControl } from '../shared/Wheel'
 import { STATUSES, TaskModal } from './Tasks'
 
-type WheelProps = { tasks: Task[]; communities: Community[]; onIndex: (i: number) => void; onOpen: (id: ID) => void }
-
-function TaskWheel({ tasks, communities, onIndex, onOpen }: WheelProps) {
+function TaskFace({ t, communities }: { t: Task; communities: Community[] }) {
+  const c = communities.find((x) => x.id === t.communityId)
+  const dom = c?.domains.find((x) => x.id === t.domainId)
+  const due = dueLabel(t.due)
+  const st = STATUSES.find((x) => x.key === t.status)!
+  const done = t.checklist.filter((x) => x.done).length
   return (
-    <Wheel
-      id="task-wheel"
-      label="Your tasks. Swipe or use the arrow keys to roll, Enter to open."
-      count={tasks.length}
-      onIndex={onIndex}
-      onOpen={(i) => onOpen(tasks[i]!.id)}
-      cardStyle={(i) => ({ ['--cc' as string]: communities.find((x) => x.id === tasks[i]!.communityId)?.color ?? 'var(--accent)' })}
-      render={(i) => {
-        const t = tasks[i]!
-        const c = communities.find((x) => x.id === t.communityId)
-        const dom = c?.domains.find((x) => x.id === t.domainId)
-        const due = dueLabel(t.due)
-        const st = STATUSES.find((x) => x.key === t.status)!
-        const done = t.checklist.filter((x) => x.done).length
-        return (
-          <>
-            <div className="wc-top">
-              {c && <CBadge c={c} size={26} />}
-              <span className="clip faint">{c?.name}</span>
-              <span className="tag pts"><Award size={12} />{t.points}</span>
-            </div>
-            <div className="wc-title">{t.title}</div>
-            <div className="row wrap" style={{ gap: 6 }}>
-              <span className="tag" style={{ color: st.color }}>{st.label}</span>
-              {dom && <span className="tag" style={{ color: dom.color }}>{dom.name}</span>}
-              {due && t.status !== 'done' && <span className={'tag ' + due.tone}>{due.text}</span>}
-            </div>
-            <div className="wc-foot">
-              {t.checklist.length > 0
-                ? <div className="progress grow"><i style={{ width: `${(done / t.checklist.length) * 100}%` }} /></div>
-                : <div className="grow" />}
-              <div className="avstack">{t.assigneeIds.slice(0, 3).map((a) => <UserAvatar key={a} id={a} size={22} />)}</div>
-            </div>
-          </>
-        )
-      }}
-    />
+    <>
+      <div className="wc-top">
+        {c && <CBadge c={c} size={26} />}
+        <span className="clip faint">{c?.name}</span>
+        <span className="tag pts"><Award size={12} />{t.points}</span>
+      </div>
+      <div className="wc-title">{t.title}</div>
+      <div className="row wrap" style={{ gap: 6 }}>
+        <span className="tag" style={{ color: st.color }}>{st.label}</span>
+        {dom && <span className="tag" style={{ color: dom.color }}>{dom.name}</span>}
+        {due && t.status !== 'done' && <span className={'tag ' + due.tone}>{due.text}</span>}
+      </div>
+      <div className="wc-foot">
+        {t.checklist.length > 0
+          ? <div className="progress grow"><i style={{ width: `${(done / t.checklist.length) * 100}%` }} /></div>
+          : <div className="grow" />}
+        <div className="avstack">{t.assigneeIds.slice(0, 3).map((a) => <UserAvatar key={a} id={a} size={22} />)}</div>
+      </div>
+    </>
   )
 }
-
-/* ---------- page ---------- */
 
 type Filter = 'open' | 'review' | 'done'
 const FILTERS: { key: Filter; label: string }[] = [
@@ -62,16 +44,33 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'done', label: 'Done' },
 ]
 
+const DAY = 86400000
+/** Weighted random pick: the closer (or more overdue) a task's deadline, the likelier it comes up. */
+export function pickTask(list: Task[], rnd = Math.random): number {
+  if (list.length === 0) return -1
+  const today = new Date(new Date().toDateString()).getTime()
+  const w = list.map((t) => {
+    if (!t.due) return 0.15
+    const days = (new Date(t.due + 'T00:00:00').getTime() - today) / DAY
+    return days <= 0 ? 8 : 4 / Math.pow(days + 1, 1.3)
+  })
+  // the soonest deadline always gets the biggest share
+  const soonest = w.indexOf(Math.max(...w))
+  w[soonest] = w[soonest]! * 2
+  let r = rnd() * w.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < w.length; i++) { r -= w[i]!; if (r <= 0) return i }
+  return soonest
+}
+
 export function MyTasks() {
   const me = useMe()
   const tasks = useStore((s) => s.tasks)
   const communities = useStore((s) => s.communities)
   const awards = useStore((s) => s.awards)
-  const sound = usePrefs((p) => p.sound)
-  const setSound = usePrefs((p) => p.setSound)
   const [filter, setFilter] = useState<Filter>('open')
-  const [sel, setSel] = useState(0)
   const [open, setOpen] = useState<ID | null>(null)
+  const [rolling, setRolling] = useState(false)
+  const control = useRef<WheelControl | null>(null)
 
   const mine = useMemo(() => tasks.filter((t) => me && t.assigneeIds.includes(me.id)), [tasks, me])
   const groups = useMemo(() => {
@@ -86,22 +85,32 @@ export function MyTasks() {
   const pts = useMemo(() => (me ? pointsOf({ awards } as Parameters<typeof pointsOf>[0], me.id) : 0), [awards, me])
   const lvl = levelOf(pts)
   const open$ = groups.open.reduce((n, t) => n + t.points, 0)
-  const cur = list[Math.min(sel, list.length - 1)]
-  const curC = cur && communities.find((c) => c.id === cur.communityId)
-  const pending = cur?.submissions.some((x) => x.status === 'pending' && x.userId === me?.id)
+
+  const random = () => {
+    const i = pickTask(list)
+    if (i < 0 || !control.current) return
+    setRolling(true)
+    control.current.spinTo(i, 2)
+  }
 
   return (
     <div className="page mytasks">
       <section className="mt-hero">
         <div className="mt-hero-text">
           <h1>My tasks</h1>
-          <p className="muted">Swipe the wheel to roll through what is on your plate. Tap the front card to open it.</p>
-          <div className="tabs glass" role="tablist" style={{ display: 'inline-flex', marginTop: 6 }}>
-            {FILTERS.map((f) => (
-              <button key={f.key} role="tab" aria-selected={filter === f.key} className={'tab' + (filter === f.key ? ' on' : '')} onClick={() => { setFilter(f.key); setSel(0) }}>
-                {f.label} <span className="n">{groups[f.key].length}</span>
+          <div className="row wrap" style={{ marginTop: 6 }}>
+            <div className="tabs glass" role="tablist" style={{ display: 'inline-flex' }}>
+              {FILTERS.map((f) => (
+                <button key={f.key} role="tab" aria-selected={filter === f.key} className={'tab' + (filter === f.key ? ' on' : '')} onClick={() => setFilter(f.key)}>
+                  {f.label} <span className="n">{groups[f.key].length}</span>
+                </button>
+              ))}
+            </div>
+            {list.length > 1 && (
+              <button className="btn primary" id="random-task" onClick={random} disabled={rolling} title="Spins the wheel. Tasks due soonest are the most likely to come up.">
+                <Dices size={17} /> {rolling ? 'Rolling…' : 'Random task'}
               </button>
-            ))}
+            )}
           </div>
         </div>
         <div className="mt-score glass" id="my-points">
@@ -117,36 +126,20 @@ export function MyTasks() {
       </section>
 
       {list.length === 0 ? (
-        <div className="glass"><Empty icon={<Hand size={28} />} title={filter === 'open' ? 'Nothing to do' : filter === 'review' ? 'Nothing waiting for review' : 'Nothing finished yet'}>
-          {filter === 'open' ? 'When a head assigns you something it lands on this wheel.' : 'Hand in work from a task to see it here.'}
-        </Empty></div>
+        <div className="glass"><Empty icon={<Hand size={28} />} title={filter === 'open' ? 'Nothing to do' : filter === 'review' ? 'Nothing waiting for review' : 'Nothing finished yet'} /></div>
       ) : (
-        <>
-          <TaskWheel key={filter + list.length} tasks={list} communities={communities} onIndex={setSel} onOpen={setOpen} />
-          <div className="wheel-hint faint">
-            <span>Swipe or drag sideways, scroll, or use ← → keys</span>
-            <span className="dots" aria-hidden>{list.map((t, i) => <i key={t.id} className={i === sel ? 'on' : ''} />)}</span>
-            <button className="btn sm ghost" onClick={() => setSound(!sound)} aria-pressed={sound} id="wheel-sound">
-              {sound ? <Volume2 size={15} /> : <VolumeX size={15} />} Tick sound {sound ? 'on' : 'off'}
-            </button>
-          </div>
-          {cur && (
-            <section className="glass mt-detail" aria-live="polite">
-              {curC && <CBadge c={curC} size={44} />}
-              <div className="grow" style={{ minWidth: 0 }}>
-                <div className="faint">{curC?.name} · {sel + 1} of {list.length}</div>
-                <h2 style={{ margin: '2px 0 4px' }}>{cur.title}</h2>
-                <div className="muted clip2">{cur.description || 'No details yet.'}</div>
-              </div>
-              <div className="row wrap" style={{ justifyContent: 'flex-end' }}>
-                <span className="tag pts"><Award size={12} /> {cur.points} pts</span>
-                {pending && <span className="tag warn">Waiting for review</span>}
-                <button className="btn" onClick={() => setOpen(cur.id)}>Open</button>
-                {cur.status !== 'done' && !pending && <button className="btn primary" id="wheel-submit" onClick={() => setOpen(cur.id)}><FileUp size={16} /> Hand in work</button>}
-              </div>
-            </section>
-          )}
-        </>
+        <Wheel
+          key={filter + list.length}
+          id="task-wheel"
+          label="Your tasks"
+          count={list.length}
+          control={control}
+          onIndex={() => {}}
+          onOpen={(i) => setOpen(list[i]!.id)}
+          onSettle={(i) => { setRolling(false); setOpen(list[i]!.id) }}
+          cardStyle={(i) => ({ ['--cc' as string]: communities.find((x) => x.id === list[i]!.communityId)?.color ?? 'var(--accent)' })}
+          render={(i) => <TaskFace t={list[i]!} communities={communities} />}
+        />
       )}
       {open && <TaskModal taskId={open} onClose={() => setOpen(null)} />}
     </div>

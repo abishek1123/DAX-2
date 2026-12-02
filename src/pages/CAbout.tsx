@@ -6,7 +6,6 @@ import type { View } from '../core/types'
 import { eventWhen } from '../core/util'
 import { Confirm, toast } from '../shared/ui'
 import { Wheel } from '../shared/Wheel'
-import { PostCard } from './Posts'
 
 interface RingItem { view: View; label: string; icon: ReactNode; text: string; stat: string }
 
@@ -82,8 +81,7 @@ export function CAbout() {
     'c:members': ['People, roles and requests.', `${data.members.length} members${canApprove && data.requests ? ` · ${data.requests} waiting` : ''}`],
     'c:settings': ['Roles, permissions and settings.', `You are ${role?.name ?? 'a guest'}`],
   }
-  const items: RingItem[] = COMMUNITY_NAV.filter((x) => x.view !== 'c:about').map((x) => ({ view: x.view, label: x.label, icon: x.icon, text: text[x.view]![0], stat: text[x.view]![1] }))
-  const pinned = data.posts.filter((p) => p.pinned)[0]
+  const items: RingItem[] = COMMUNITY_NAV.filter((x) => x.view !== 'c:about' && x.view !== 'c:posts').map((x) => ({ view: x.view, label: x.label, icon: x.icon, text: text[x.view]![0], stat: text[x.view]![1] }))
   const board = data.members.map((m) => ({ userId: m.userId, pts: pointsOf(s, m.userId, c.id) })).filter((b) => b.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 5)
   const heads = data.members.filter((m) => m.roleId === 'head')
 
@@ -156,7 +154,6 @@ export function CAbout() {
           <div className="faint">{c.kind === 'club' ? 'Club' : 'Hangout'} · {c.joinPolicy === 'open' ? 'anyone can join' : 'heads approve new members'}</div>
         </section>
       </div>
-      {pinned && <div className="feed" style={{ maxWidth: 'none' }}><div className="section-title">Pinned</div><PostCard post={pinned} /></div>}
       {leaving && <Confirm title={`Leave ${c.name}?`} body="You lose access to its chat, tasks and documents. You can ask to join again later." action="Leave" danger
         onYes={() => { const r = s.leaveCommunity(c.id); toast(r.ok ? `You left ${c.name}` : r.error, r.ok ? 'ok' : 'bad') }} onClose={() => setLeaving(false)} />}
     </div>

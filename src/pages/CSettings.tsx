@@ -2,9 +2,10 @@ import { BadgeCheck, Hash, Layers, Lock, Plus, RefreshCw, Trash2, Volume2 } from
 import { VerifyBadge } from '../app/common'
 import { useState } from 'react'
 import { PERMS } from '../core/perms'
-import { can, isHead, roleOf, useCommunity, useStore } from '../core/store'
+import { can, isHead, useCommunity, useStore } from '../core/store'
 import type { ChannelKind, ID, JoinPolicy } from '../core/types'
 import { Confirm, Switch, toast } from '../shared/ui'
+import { Select } from '../shared/Select'
 
 const COLORS = ['#4f8cff', '#ff7a59', '#a78bfa', '#22c55e', '#f5b544', '#14b8a6', '#f472b6', '#ef4444']
 
@@ -24,7 +25,6 @@ export function CSettings() {
   const [verErr, setVerErr] = useState('')
   const [edit, setEdit] = useState(() => ({ name: c?.name ?? '', tagline: c?.tagline ?? '', description: c?.description ?? '' }))
   if (!c) return null
-  const myRole = roleOf(s, c.id, meId)
   const canRoles = can(s, c.id, meId, 'manage_roles')
   const canChannels = can(s, c.id, meId, 'manage_channels')
   const canEdit = can(s, c.id, meId, 'edit_community')
@@ -35,7 +35,7 @@ export function CSettings() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Functions</h1><p>Who can do what in {c.name}. You are <strong>{myRole?.name}</strong>{canRoles ? ', so you can change these.' : '. Only people who can manage roles can change them.'}</p></div>
+        <div><h1>Functions</h1></div>
       </div>
 
       <div className="cards" style={{ ['--cols' as string]: 2 }}>
@@ -148,14 +148,14 @@ export function CSettings() {
           {canChannels && (
             <form className="row wrap" onSubmit={(e) => { e.preventDefault(); s.addChannel(c.id, chName, chKind, chDomain || null); setChName(''); toast('Channel added') }}>
               <input className="input sm grow" value={chName} onChange={(e) => setChName(e.target.value)} placeholder="Name" maxLength={30} aria-label="Channel name" />
-              <select className="select input sm" style={{ width: 'auto' }} value={chKind} onChange={(e) => setChKind(e.target.value as ChannelKind)} aria-label="Channel type">
+              <Select className="input sm" style={{ width: 'auto' }} value={chKind} onChange={(e) => setChKind(e.target.value as ChannelKind)} aria-label="Channel type">
                 <option value="text">Text</option><option value="voice">Voice</option>
-              </select>
+              </Select>
               {c.domains.length > 0 && (
-                <select className="select input sm" style={{ width: 'auto' }} value={chDomain} onChange={(e) => setChDomain(e.target.value)} aria-label="Channel domain">
+                <Select className="input sm" style={{ width: 'auto' }} value={chDomain} onChange={(e) => setChDomain(e.target.value)} aria-label="Channel domain">
                   <option value="">Whole community</option>
                   {c.domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
+                </Select>
               )}
               <button className="btn sm" type="submit" disabled={!chName.trim()}><Plus size={14} /> Add</button>
             </form>

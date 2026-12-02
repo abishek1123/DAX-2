@@ -5,6 +5,7 @@ import { can, canReview, defaultPoints, useCommunity, useStore } from '../core/s
 import type { FileRef, ID, Priority, Task, TaskStatus } from '../core/types'
 import { dueLabel, fmtSize, timeAgo } from '../core/util'
 import { CBadge, Confirm, Modal, toast } from '../shared/ui'
+import { Select } from '../shared/Select'
 
 export const STATUSES: { key: TaskStatus; label: string; color: string }[] = [
   { key: 'todo', label: 'To do', color: 'var(--ink-3)' },
@@ -174,14 +175,14 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
       <div className="faint">In {c?.name} · set by <Name id={t.createdBy} cid={t.communityId} showReal={false} /> {timeAgo(t.createdAt)}</div>
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
         <label className="field"><span>Status</span>
-          <select className="select input sm" value={t.status} disabled={!editable} onChange={(e) => upd({ status: e.target.value as TaskStatus })}>
+          <Select className="input sm" value={t.status} disabled={!editable} onChange={(e) => upd({ status: e.target.value as TaskStatus })}>
             {STATUSES.map((x) => <option key={x.key} value={x.key} disabled={x.key === 'done' && !reviewer}>{x.label}{x.key === 'done' && !reviewer ? ' (reviewer marks this)' : ''}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="field"><span>Priority</span>
-          <select className="select input sm" value={t.priority} disabled={!editable} onChange={(e) => upd({ priority: e.target.value as Priority })}>
+          <Select className="input sm" value={t.priority} disabled={!editable} onChange={(e) => upd({ priority: e.target.value as Priority })}>
             {PRIOS.map((p) => <option key={p} value={p}>{p[0]!.toUpperCase() + p.slice(1)}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="field"><span>Due date</span>
           <input type="date" className="input sm" value={t.due ?? ''} disabled={!editable} onChange={(e) => upd({ due: e.target.value || null })} />
@@ -191,10 +192,10 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
         </label>
         {c && c.domains.length > 0 && (
           <label className="field"><span>Domain</span>
-            <select className="select input sm" value={t.domainId ?? ''} disabled={!editable} onChange={(e) => upd({ domainId: e.target.value || null })}>
+            <Select className="input sm" value={t.domainId ?? ''} disabled={!editable} onChange={(e) => upd({ domainId: e.target.value || null })}>
               <option value="">Whole community</option>
               {c.domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
+            </Select>
           </label>
         )}
       </div>
@@ -275,18 +276,18 @@ export function NewTaskModal({ communityId, onClose, status = 'todo' }: { commun
       <label className="field"><span>Description</span><textarea className="textarea" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Optional details" /></label>
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
         <label className="field"><span>Priority</span>
-          <select className="select input sm" value={f.priority} onChange={(e) => { const p = e.target.value as Priority; setF({ ...f, priority: p, points: f.pointsTouched ? f.points : defaultPoints(p) }) }}>
+          <Select className="input sm" value={f.priority} onChange={(e) => { const p = e.target.value as Priority; setF({ ...f, priority: p, points: f.pointsTouched ? f.points : defaultPoints(p) }) }}>
             {PRIOS.map((p) => <option key={p} value={p}>{p[0]!.toUpperCase() + p.slice(1)}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="field"><span>Due date</span><input type="date" className="input sm" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></label>
         {canAssign && <label className="field"><span>Reward points</span><input id="task-points" type="number" min={0} max={500} step={5} className="input sm" value={f.points} onChange={(e) => setF({ ...f, points: Number(e.target.value), pointsTouched: true })} /></label>}
         {c && c.domains.length > 0 && (
           <label className="field"><span>Domain</span>
-            <select className="select input sm" value={f.domainId} onChange={(e) => setF({ ...f, domainId: e.target.value })}>
+            <Select className="input sm" value={f.domainId} onChange={(e) => setF({ ...f, domainId: e.target.value })}>
               <option value="">Whole community</option>
               {c.domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
+            </Select>
           </label>
         )}
         <label className="field"><span>Labels</span><input className="input sm" value={f.labels} onChange={(e) => setF({ ...f, labels: e.target.value })} placeholder="e.g. CAD, Budget" /></label>
@@ -341,7 +342,7 @@ export function CTasks() {
       <div className="page-head">
         <div>
           <h1>Assigned tasks</h1>
-          <p>Drag cards between columns, or open one to change it. {list.filter((t) => t.status !== 'done').length} open.</p>
+          <p>{list.filter((t) => t.status !== 'done').length} open</p>
         </div>
         <div className="row wrap">
           <div className="chips">

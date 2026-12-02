@@ -1,5 +1,5 @@
 import { Layers, Menu, Plus } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../core/store'
 import type { View } from '../core/types'
 import { CAbout } from '../pages/CAbout'
@@ -76,6 +76,11 @@ export function Shell() {
   }
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
+  useEffect(() => {
+    const open = () => setCreating(true)
+    window.addEventListener('dax:create', open)
+    return () => window.removeEventListener('dax:create', open)
+  }, [])
   const mine = useMemo(() => ids.map((id) => communities.find((c) => c.id === id)!).filter(Boolean), [ids, communities])
   const nav = (v: View, c?: string | null) => { go(v, c); setOpen(false) }
 

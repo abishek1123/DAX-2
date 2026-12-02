@@ -92,7 +92,7 @@ export function CDocs() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Documents</h1><p>Meeting notes, budgets, designs and links for {c.name}.</p></div>
+        <div><h1>Documents</h1></div>
         <div className="row wrap">
           <button className="btn" onClick={() => setMaking('note')} id="new-note"><Plus size={16} /> Note</button>
           <button className="btn" onClick={() => setMaking('link')}><Link2 size={16} /> Link</button>

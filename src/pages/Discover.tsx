@@ -1,4 +1,4 @@
-import { BadgeCheck, KeyRound, Plus, Search, Users } from 'lucide-react'
+import { BadgeCheck, KeyRound, Plus, Search, SlidersHorizontal, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { VerifyBadge } from '../app/common'
 import { allInterests } from '../core/seed'
@@ -84,18 +84,24 @@ export function Discover() {
   const meId = s.meId!
   const me = s.users.find((u) => u.id === meId)
   const [q, setQ] = useState('')
+  type Kind = 'all' | CommunityKind | 'verified'
+  type Join = 'any' | 'open' | 'approval'
   const [tag, setTag] = useState<string | null>(null)
-  const [kind, setKind] = useState<'all' | CommunityKind | 'verified'>('all')
+  const [kind, setKind] = useState<Kind>('all')
+  const [join, setJoin] = useState<Join>('any')
+  const [panel, setPanel] = useState(false)
+  const [draft, setDraft] = useState<{ tag: string | null; kind: Kind; join: Join }>({ tag: null, kind: 'all', join: 'any' })
+  const [codeOpen, setCodeOpen] = useState(false)
+  const active = (tag ? 1 : 0) + (kind !== 'all' ? 1 : 0) + (join !== 'any' ? 1 : 0)
   const topics = useMemo(() => allInterests(s.communities), [s.communities])
   const [code, setCode] = useState('')
-  const [creating, setCreating] = useState(false)
   const list = useMemo(() => {
     const t = q.trim().toLowerCase()
     const score = (tags: string[]) => tags.filter((x) => me?.interests.includes(x)).length
     return s.communities
-      .filter((c) => (kind === 'all' || (kind === 'verified' ? c.verification.status === 'verified' : c.kind === kind)) && (!tag || c.tags.includes(tag)) && (!t || c.name.toLowerCase().includes(t) || c.tagline.toLowerCase().includes(t)))
+      .filter((c) => (join === 'any' || c.joinPolicy === join) && (kind === 'all' || (kind === 'verified' ? c.verification.status === 'verified' : c.kind === kind)) && (!tag || c.tags.includes(tag)) && (!t || c.name.toLowerCase().includes(t) || c.tagline.toLowerCase().includes(t)))
       .sort((a, b) => score(b.tags) - score(a.tags) || a.name.localeCompare(b.name))
-  }, [s.communities, q, tag, kind, me])
+  }, [s.communities, q, tag, kind, join, me])
 
   const joinCode = () => {
     const r = s.joinByCode(code)
@@ -106,27 +112,56 @@ export function Discover() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Discover</h1><p>Clubs on campus and casual hangouts. The ones that match what you like come first.</p></div>
-        <button className="btn primary" onClick={() => setCreating(true)} id="create-community"><Plus size={16} /> Start a community</button>
+        <div><h1>Discover</h1></div>
       </div>
-      <div className="row wrap">
-        <div className="search" style={{ display: 'block', width: 'min(320px, 100%)' }}>
+      <div className="row wrap" style={{ position: 'relative' }}>
+        <div className="search" style={{ display: 'block', width: 'min(360px, 100%)' }}>
           <Search size={17} />
           <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search communities" />
         </div>
-        <div className="chips">
-          {(['all', 'verified', 'club', 'hangout'] as const).map((k) => <button key={k} className={'chip' + (kind === k ? ' on' : '')} onClick={() => setKind(k)}>{k === 'verified' && <BadgeCheck size={14} />}{k === 'all' ? 'All' : k === 'verified' ? 'Verified clubs' : k === 'club' ? 'Clubs' : 'Hangouts'}</button>)}
+        <button className={'btn' + (active ? ' primary' : '')} id="filter-btn" aria-expanded={panel} onClick={() => { setDraft({ tag, kind, join }); setPanel(!panel) }}>
+          <SlidersHorizontal size={16} /> Filter{active ? ` · ${active}` : ''}
+        </button>
+        <div style={{ marginLeft: 'auto' }}>
+          {codeOpen ? (
+            <form className="row" onSubmit={(e) => { e.preventDefault(); joinCode() }}>
+              <input className="input sm" id="invite-code" autoFocus style={{ width: 150, textTransform: 'uppercase' }} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Invite code" aria-label="Invite code" maxLength={8} />
+              <button className="btn sm" type="submit" disabled={!code.trim()}><KeyRound size={14} /> Join</button>
+            </form>
+          ) : <button className="btn sm ghost" onClick={() => setCodeOpen(true)}><KeyRound size={14} /> Invite code</button>}
         </div>
-        <form className="row" style={{ marginLeft: 'auto' }} onSubmit={(e) => { e.preventDefault(); joinCode() }}>
-          <input className="input sm" id="invite-code" style={{ width: 150, textTransform: 'uppercase' }} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Invite code" aria-label="Invite code" maxLength={8} />
-          <button className="btn sm" type="submit" disabled={!code.trim()}><KeyRound size={14} /> Join</button>
-        </form>
+        {panel && (
+          <div className="filter-panel glass glass-strong" id="filter-panel" role="dialog" aria-label="Filters">
+            <div className="fp-group">
+              <span>Type</span>
+              <div className="chips">
+                {(['all', 'verified', 'club', 'hangout'] as const).map((k) => <button key={k} className={'chip' + (draft.kind === k ? ' on' : '')} onClick={() => setDraft({ ...draft, kind: k })}>{k === 'verified' && <BadgeCheck size={14} />}{k === 'all' ? 'All' : k === 'verified' ? 'Verified clubs' : k === 'club' ? 'Clubs' : 'Hangouts'}</button>)}
+              </div>
+            </div>
+            <div className="fp-group">
+              <span>Who can join</span>
+              <div className="chips">
+                {(['any', 'open', 'approval'] as const).map((k) => <button key={k} className={'chip' + (draft.join === k ? ' on' : '')} onClick={() => setDraft({ ...draft, join: k })}>{k === 'any' ? 'Anyone or approval' : k === 'open' ? 'Open to all' : 'Heads approve'}</button>)}
+              </div>
+            </div>
+            <div className="fp-group">
+              <span>Topic</span>
+              <div className="chips">
+                <button className={'chip' + (!draft.tag ? ' on' : '')} onClick={() => setDraft({ ...draft, tag: null })}>Any topic</button>
+                {topics.map((i) => <button key={i} className={'chip' + (draft.tag === i ? ' on' : '')} onClick={() => setDraft({ ...draft, tag: draft.tag === i ? null : i })}>{i}</button>)}
+              </div>
+            </div>
+            <div className="spread">
+              <button className="btn ghost" onClick={() => setDraft({ tag: null, kind: 'all', join: 'any' })}>Reset</button>
+              <div className="row">
+                <button className="btn" onClick={() => setPanel(false)}>Cancel</button>
+                <button className="btn primary" id="filter-apply" onClick={() => { setTag(draft.tag); setKind(draft.kind); setJoin(draft.join); setPanel(false) }}>Apply</button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
-      <div className="chips">
-        <button className={'chip' + (!tag ? ' on' : '')} onClick={() => setTag(null)}>Any topic</button>
-        {topics.map((i) => <button key={i} className={'chip' + (tag === i ? ' on' : '')} onClick={() => setTag(tag === i ? null : i)}>{i}</button>)}
-      </div>
-      {list.length === 0 && <div className="glass"><Empty icon={<Users size={28} />} title="Nothing matches">Try another topic, or start the community yourself.</Empty></div>}
+      {list.length === 0 && <div className="glass"><Empty icon={<Users size={28} />} title="Nothing matches" /></div>}
       <div className="cards">
         {list.map((c) => {
           const joined = s.memberships.some((m) => m.communityId === c.id && m.userId === meId)
@@ -156,7 +191,6 @@ export function Discover() {
           )
         })}
       </div>
-      {creating && <CreateCommunityModal onClose={() => setCreating(false)} />}
     </div>
   )
 }

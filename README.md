@@ -2,7 +2,7 @@
 
 dax is an "OS for college clubs": one place for a club's or community's tasks, chat, calls, documents, events and posts. Pilot at VIT Vellore.
 
-This branch is a working front-end prototype. It uses one glassmorphism design in deep blue (the old Design B), with a light and a night mode.
+This branch is a working front-end prototype. It uses one glassmorphism design with a light mode (beige #F4EBE2 with brown #431F0E) and a night mode (navy #0A182F with charcoal #1F1F1F panes). Buttons lift and glow on hover, the cursor is a white glowing arrow with a glitter trail, and dropdowns are custom glass menus.
 
 ## Run it
 
@@ -25,7 +25,7 @@ Or register a new account.
 - **Sign in and register**: full-screen Saturn with linked community nodes orbiting it (slow motion, slight pointer parallax), glass card in the centre. Sign in with username or any email.
 - **Sign-up**: name, nickname, email, password, then one step for what you like (the list grows as communities add topics), languages and a bio. Then straight into the app.
 - **Home**: a welcome guide for new people (profile, join clubs, task wheel, start a club), your points and level, tasks, events, communities, suggestions and a feed.
-- **My tasks**: a 3D task wheel. Swipe or drag sideways, scroll, or use the arrow keys. It has momentum, snaps to a card and ticks (sound plus vibration where the device supports it) as each card passes. Sound can be turned off. Points and level sit beside it.
+- **My tasks**: a 3D task wheel. Swipe or drag sideways, scroll, or use the arrow keys. Only sideways swipes turn it. It has momentum, snaps to a card and ticks (sound plus vibration where the device supports it) as each card passes. Clicking a card opens the task, and "Random task" spins to a task, favouring the nearest deadlines. Points and level sit beside it.
 - **Task submissions and points**: each task has reward points (set by people who can assign tasks). Assignees hand in work with a note and files. A reviewer (the task's creator or anyone who can manage tasks) approves it, which marks the task done and gives every assignee the points, or asks for changes. Each community shows its top contributors.
 - **Verified clubs**: anyone can start a club or hangout. A head can ask for verification by naming the institution and the club's official name. The dax team reviews the request in the verification queue. Verified clubs get a blue tick and "Verified · institution" wherever they appear, and Discover can filter to them.
 - **Domains**: a community can have domains (for example ML, AI, Development and Finance). They sit under the community in the left sidebar. Picking one filters tasks, chat channels and documents to that domain, and people can join or leave domains. Heads manage domains in Functions.

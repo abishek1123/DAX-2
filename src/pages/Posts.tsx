@@ -5,6 +5,7 @@ import { can, useMe, useStore } from '../core/store'
 import type { ID, Post } from '../core/types'
 import { timeAgo } from '../core/util'
 import { CBadge, Confirm, Empty, toast, useClickOutside, useNow } from '../shared/ui'
+import { Select } from '../shared/Select'
 
 export function PostCard({ post, showCommunity }: { post: Post; showCommunity?: boolean }) {
   useNow()
@@ -132,9 +133,9 @@ export function Composer({ communityIds }: { communityIds: ID[] }) {
       <div className="spread" style={{ flexWrap: 'wrap' }}>
         <div className="row wrap">
           {communityIds.length > 1 && (
-            <select className="select input sm" style={{ width: 'auto', maxWidth: 220 }} value={target} onChange={(e) => setCid(e.target.value)} aria-label="Post to community">
+            <Select className="input sm" style={{ width: 'auto', maxWidth: 220 }} value={target} onChange={(e) => setCid(e.target.value)} aria-label="Post to community">
               {communityIds.map((id) => <option key={id} value={id}>{communities.find((c) => c.id === id)?.name}</option>)}
-            </select>
+            </Select>
           )}
           <button className={'btn sm' + (poll ? ' primary' : '')} onClick={() => setPoll(poll ? null : ['', ''])}><BarChart3 size={14} /> Poll</button>
           {canAnnounce && <button className={'btn sm' + (announce ? ' primary' : '')} onClick={() => setAnnounce(!announce)} aria-pressed={announce}><Megaphone size={14} /> Announcement</button>}

@@ -5,6 +5,7 @@ import { areFriends, can, isHead, roleOf, useCommunity, useStore } from '../core
 import type { ID } from '../core/types'
 import { timeAgo } from '../core/util'
 import { Confirm, Modal, toast } from '../shared/ui'
+import { Select } from '../shared/Select'
 
 function MemberProfile({ userId, cid, onClose }: { userId: ID; cid: ID; onClose: () => void }) {
   const s = useStore()
@@ -59,7 +60,7 @@ export function CMembers() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Members</h1><p>{members.length} people. Everyone appears by their member name. Heads also see real names.</p></div>
+        <div><h1>Members</h1></div>
         <div className="search" style={{ display: 'block' }}>
           <Search size={17} />
           <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a member" aria-label="Find a member" />
@@ -101,7 +102,7 @@ export function CMembers() {
                   </td>
                   <td>
                     {roleEditable ? (
-                      <select className="select input sm" style={{ width: 'auto' }} value={m.roleId} aria-label="Role"
+                      <Select className="input sm" style={{ width: 'auto' }} value={m.roleId} aria-label="Role"
                         onChange={(e) => {
                           const before = m.roleId
                           s.setRole(c.id, m.userId, e.target.value)
@@ -109,7 +110,7 @@ export function CMembers() {
                           toast(after !== before ? 'Role updated' : 'You cannot give that role', after !== before ? 'ok' : 'bad')
                         }}>
                         {c.roles.filter((r) => myRank === 0 || r.rank > myRank).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                      </select>
+                      </Select>
                     ) : <span className="tag" style={{ color: role?.color }}><span className="dot" style={{ background: role?.color }} /> {role?.name}</span>}
                   </td>
                   <td className="hide-sm faint">{timeAgo(m.joinedAt)}</td>

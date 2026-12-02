@@ -21,7 +21,7 @@ export function Review() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Verification queue</h1><p>Check each club against the institution's own list before you approve it. Approved clubs get the Verified badge everywhere.</p></div>
+        <div><h1>Verification queue</h1></div>
         <span className="tag warn">{pending.length} waiting</span>
       </div>
       {pending.length === 0 && <div className="glass"><Empty icon={<BadgeCheck size={28} />} title="Nothing to review">New requests show up here.</Empty></div>}
