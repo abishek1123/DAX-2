@@ -1,15 +1,23 @@
 import { useEffect, useRef } from 'react'
 
 /**
- * A soft gold glow tail that sticks to the tip of the mouse pointer and fades
- * out a moment after it stops. Mouse only; off for reduced motion.
+ * A soft gold glow that sits right behind the mouse arrow: a halo under the
+ * arrow plus a short tapered wisp that trails it while it moves. It hugs the
+ * arrow (never strays to the side) and fades a moment after the mouse stops.
+ * Mouse only; off for reduced motion.
  */
 type Pt = { x: number; y: number; t: number }
 
-const LIFE = 220 // ms a point stays in the tail
+// the arrow's tip is the pointer position; its body sits down and to the right of it
+const BODY_X = 8
+const BODY_Y = 11
+const LIFE = 110 // ms a point stays in the wisp
+const MAX_LEN = 56 // px: the wisp never reaches further back than this
+const FADE = 260 // ms for the halo to fade once the mouse rests
+
 const COLORS = {
-  dark: { glow: 'rgba(255, 176, 56, ALPHA)', core: 'rgba(255, 214, 128, ALPHA)', blend: 'source-over' as GlobalCompositeOperation },
-  light: { glow: 'rgba(214, 150, 40, ALPHA)', core: 'rgba(236, 184, 86, ALPHA)', blend: 'source-over' as GlobalCompositeOperation },
+  dark: { glow: '255, 178, 60', core: '255, 214, 130' },
+  light: { glow: '214, 150, 40', core: '236, 184, 86' },
 }
 
 export function Sparkles() {
@@ -33,67 +41,85 @@ export function Sparkles() {
     }
     size()
     const pts: Pt[] = []
+    let head: Pt | null = null
     let raf = 0
 
-    // the tail is drawn solid on a scratch layer (so overlapping segments never show as beads),
-    // then laid on screen twice: once blurred for the glow, once sharp for the core
-    const off = document.createElement('canvas')
-    const octx = off.getContext('2d')!
     const frame = () => {
       const now = performance.now()
       while (pts.length && now - pts[0]!.t > LIFE) pts.shift()
       ctx.clearRect(0, 0, cv.width, cv.height)
-      if (pts.length > 1) {
-        const pal = document.documentElement.dataset.mode === 'dark' ? COLORS.dark : COLORS.light
-        if (off.width !== cv.width || off.height !== cv.height) { off.width = cv.width; off.height = cv.height }
-        octx.clearRect(0, 0, off.width, off.height)
-        octx.lineCap = 'round'
-        octx.lineJoin = 'round'
-        octx.strokeStyle = pal.core.replace('ALPHA', '1')
-        const n = pts.length
-        for (let i = 1; i < n; i++) {
-          const a = pts[i - 1]!, b = pts[i]!
-          const age = Math.min(1, (now - b.t) / LIFE) // 0 at the cursor, 1 at the end of the tail
-          const k = (i / (n - 1)) * (1 - age) // tapers toward the tail
-          if (k <= 0.02) continue
-          octx.lineWidth = 4.5 * k * dpr + 0.3
-          octx.beginPath()
-          const p0 = pts[i - 2] ?? a // smooth: curve through the midpoints
-          octx.moveTo(((p0.x + a.x) / 2) * dpr, ((p0.y + a.y) / 2) * dpr)
-          octx.quadraticCurveTo(a.x * dpr, a.y * dpr, ((a.x + b.x) / 2) * dpr, ((a.y + b.y) / 2) * dpr)
-          if (i === n - 1) octx.lineTo(b.x * dpr, b.y * dpr)
-          octx.stroke()
-        }
-        // fade out as a whole once the mouse rests
-        const rest = Math.max(0, 1 - (now - pts[n - 1]!.t) / LIFE)
-        ctx.save()
-        ctx.globalCompositeOperation = pal.blend
-        ctx.shadowColor = pal.glow.replace('ALPHA', '1')
-        ctx.shadowBlur = 18 * dpr
-        ctx.globalAlpha = 0.6 * rest
-        ctx.drawImage(off, 0, 0)
-        ctx.shadowBlur = 0
-        ctx.globalAlpha = 0.75 * rest
-        ctx.drawImage(off, 0, 0)
-        ctx.restore()
+      const rest = head ? Math.max(0, 1 - (now - head.t) / FADE) : 0
+      if (!head || rest <= 0) { raf = 0; return }
+      const pal = document.documentElement.dataset.mode === 'dark' ? COLORS.dark : COLORS.light
+      const hx = (head.x + BODY_X) * dpr, hy = (head.y + BODY_Y) * dpr
+
+      // keep only the part of the wisp within MAX_LEN of the arrow
+      const wisp: Pt[] = [head]
+      let len = 0
+      for (let i = pts.length - 1; i >= 0 && len < MAX_LEN; i--) {
+        const p = pts[i]!, q = wisp[wisp.length - 1]!
+        const d = Math.hypot(p.x - q.x, p.y - q.y)
+        if (d < 0.5) continue
+        len += d
+        wisp.push(p)
       }
-      raf = pts.length > 1 ? requestAnimationFrame(frame) : 0
-      if (!raf) ctx.clearRect(0, 0, cv.width, cv.height)
+
+      ctx.save()
+      // wisp: one smooth ribbon, wide and bright at the arrow, tapering to nothing behind it
+      if (wisp.length > 2) {
+        const n = wisp.length
+        const P = wisp.map((p) => ({ x: (p.x + BODY_X) * dpr, y: (p.y + BODY_Y) * dpr }))
+        const L: { x: number; y: number }[] = [], R: { x: number; y: number }[] = []
+        for (let i = 0; i < n; i++) {
+          const a = P[Math.max(0, i - 1)]!, b = P[Math.min(n - 1, i + 1)]!
+          let dx = b.x - a.x, dy = b.y - a.y
+          const d = Math.hypot(dx, dy) || 1
+          dx /= d; dy /= d
+          const w = (0.4 + 4.6 * (1 - i / (n - 1))) * dpr
+          L.push({ x: P[i]!.x - dy * w, y: P[i]!.y + dx * w })
+          R.push({ x: P[i]!.x + dy * w, y: P[i]!.y - dx * w })
+        }
+        const end = P[n - 1]!
+        const grad = ctx.createLinearGradient(hx, hy, end.x, end.y)
+        grad.addColorStop(0, `rgba(${pal.core}, ${(0.6 * rest).toFixed(3)})`)
+        grad.addColorStop(1, `rgba(${pal.glow}, 0)`)
+        ctx.fillStyle = grad
+        ctx.shadowColor = `rgba(${pal.glow}, ${(0.8 * rest).toFixed(3)})`
+        ctx.shadowBlur = 12 * dpr
+        ctx.beginPath()
+        ctx.moveTo(L[0]!.x, L[0]!.y)
+        for (let i = 1; i < n; i++) ctx.lineTo((L[i - 1]!.x + L[i]!.x) / 2, (L[i - 1]!.y + L[i]!.y) / 2)
+        ctx.lineTo(end.x, end.y)
+        for (let i = n - 1; i > 0; i--) ctx.lineTo((R[i]!.x + R[i - 1]!.x) / 2, (R[i]!.y + R[i - 1]!.y) / 2)
+        ctx.lineTo(R[0]!.x, R[0]!.y)
+        ctx.closePath()
+        ctx.fill()
+      }
+      // halo right under the arrow
+      const r = 20 * dpr
+      const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, r)
+      g.addColorStop(0, `rgba(${pal.core}, ${(0.5 * rest).toFixed(3)})`)
+      g.addColorStop(0.45, `rgba(${pal.glow}, ${(0.28 * rest).toFixed(3)})`)
+      g.addColorStop(1, `rgba(${pal.glow}, 0)`)
+      ctx.shadowBlur = 0
+      ctx.fillStyle = g
+      ctx.beginPath()
+      ctx.arc(hx, hy, r, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+      raf = requestAnimationFrame(frame)
     }
 
     const move = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return
       const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : []
       const now = performance.now()
-      for (const ev of list.length ? list : [e]) {
-        const last = pts[pts.length - 1]
-        if (last && Math.abs(last.x - ev.clientX) < 0.5 && Math.abs(last.y - ev.clientY) < 0.5) continue
-        pts.push({ x: ev.clientX, y: ev.clientY, t: now })
-      }
-      if (pts.length > 64) pts.splice(0, pts.length - 64)
+      for (const ev of list.length ? list : [e]) pts.push({ x: ev.clientX, y: ev.clientY, t: now })
+      if (pts.length > 48) pts.splice(0, pts.length - 48)
+      head = { x: e.clientX, y: e.clientY, t: now }
       if (!raf) raf = requestAnimationFrame(frame)
     }
-    const leave = () => { pts.length = 0 }
+    const leave = () => { pts.length = 0; head = null }
     window.addEventListener('pointermove', move, { passive: true })
     document.addEventListener('pointerleave', leave)
     window.addEventListener('resize', size)
