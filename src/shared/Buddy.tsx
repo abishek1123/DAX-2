@@ -98,11 +98,20 @@ export function Buddy() {
   const drag = useRef<{ dx: number; dy: number; sx: number; sy: number; moved: boolean } | null>(null)
   const hover = useRef(false)
   const hideT = useRef(0)
+  // wandering: after a while with no mouse or keyboard, the buddy strolls around on its own
+  const [walk, setWalk] = useState<{ ms: number; left: boolean } | null>(null)
+  const home = useRef(saved ?? null as { x: number; y: number } | null)
+  const roaming = useRef(false)
+  const lastActive = useRef(performance.now())
+  const posRef = useRef({ x: 0, y: 0 })
 
   const clamp = useCallback((p: { x: number; y: number }) => ({
     x: Math.max(EDGE / 2, Math.min(innerWidth - SIZE - EDGE / 2, p.x)),
     y: Math.max(EDGE / 2, Math.min(innerHeight - SIZE - EDGE / 2, p.y)),
   }), [])
+  const clampRef = useRef(clamp)
+  clampRef.current = clamp
+  const busyRef = useRef(false)
   useEffect(() => {
     const r = () => setPos((p) => clamp(p))
     window.addEventListener('resize', r)
@@ -137,6 +146,57 @@ export function Buddy() {
     loop()
     return () => { window.clearTimeout(hi); window.clearTimeout(t) }
   }, [hidden, buddy, say])
+
+  posRef.current = pos
+  busyRef.current = !!line || picker
+  useEffect(() => {
+    if (hidden) return
+    let reduce = false
+    try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch { /* ignore */ }
+    if (reduce) return
+    const idleMs = (window as unknown as { __buddyIdleMs?: number }).__buddyIdleMs ?? 40000
+    let nextAt = 0
+    let stepT = 0
+    const stroll = (to: { x: number; y: number }, speed: number) => {
+      const from = posRef.current
+      const d = Math.hypot(to.x - from.x, to.y - from.y)
+      const ms = Math.max(600, Math.min(6000, (d / speed) * 1000))
+      setWalk({ ms, left: to.x < from.x })
+      setPos(to)
+      window.clearTimeout(stepT)
+      stepT = window.setTimeout(() => setWalk(null), ms)
+      return ms
+    }
+    const wake = () => {
+      lastActive.current = performance.now()
+      if (!roaming.current) return
+      roaming.current = false
+      // you're back: hurry home
+      const h = home.current ?? { x: innerWidth - SIZE - EDGE, y: innerHeight - SIZE - EDGE - 6 }
+      stroll(clampRef.current(h), 900)
+      if (Math.random() < 0.5) window.setTimeout(() => say({ text: pick(['Oh! You are back. I was just… stretching.', 'I was not exploring, I was guarding.', 'Missed you. Also I found a crumb.']) }, 3500), 500)
+    }
+    const evs = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'] as const
+    evs.forEach((e) => window.addEventListener(e, wake, { passive: true }))
+    const iv = window.setInterval(() => {
+      const now = performance.now()
+      if (drag.current || busyRef.current || document.visibilityState !== 'visible') return
+      if (now - lastActive.current < idleMs || now < nextAt) return
+      if (!roaming.current) { roaming.current = true; home.current = home.current ?? { ...posRef.current } }
+      const cur = posRef.current
+      // somewhere on screen (mostly the lower part), at most ~420px per stroll, at least ~120px
+      const spot = { x: EDGE + Math.random() * (innerWidth - SIZE - EDGE * 2), y: innerHeight * 0.3 + Math.random() * (innerHeight * 0.7 - SIZE - EDGE) }
+      let dx = spot.x - cur.x, dy = spot.y - cur.y
+      const d = Math.hypot(dx, dy) || 1
+      const len = Math.max(120, Math.min(420, d))
+      dx = (dx / d) * len; dy = (dy / d) * len
+      const to = clampRef.current({ x: cur.x + dx, y: cur.y + dy })
+      const ms = stroll(to, 110)
+      nextAt = now + ms + 2500 + Math.random() * 5000
+      if (Math.random() < 0.18) window.setTimeout(() => say({ text: pick(['Just stretching my legs.', 'Anyone here? Hello?', 'Exploring the tabs. Big place.', 'I will be back before you notice.']) }, 3200), ms)
+    }, 700)
+    return () => { window.clearInterval(iv); window.clearTimeout(stepT); evs.forEach((e) => window.removeEventListener(e, wake)) }
+  }, [hidden, say])
 
   // eyes follow the mouse
   useEffect(() => {
@@ -215,8 +275,8 @@ export function Buddy() {
       <div
         ref={ref}
         id="buddy"
-        className={'buddy b-' + buddy + (mood ? ' ' + mood : '') + (line ? ' talking' : '')}
-        style={{ left: pos.x, top: pos.y, width: SIZE, height: SIZE }}
+        className={'buddy b-' + buddy + (mood ? ' ' + mood : '') + (line ? ' talking' : '') + (walk ? ' walking' + (walk.left ? ' face-left' : '') : '')}
+        style={{ left: pos.x, top: pos.y, width: SIZE, height: SIZE, transition: walk ? `left ${walk.ms}ms ease-in-out, top ${walk.ms}ms ease-in-out` : undefined }}
         role="button"
         tabIndex={0}
         aria-label={`${BUDDIES.find((b) => b.id === buddy)?.name}, your partner. Click for tips, drag to move.`}
@@ -226,6 +286,7 @@ export function Buddy() {
         onPointerDown={(e) => {
           if (e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
+          setWalk(null)
           drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, sx: e.clientX, sy: e.clientY, moved: false }
         }}
         onPointerMove={(e) => {
@@ -241,7 +302,7 @@ export function Buddy() {
           if (!d) return
           if (d.moved) {
             setMood('')
-            setPos((p) => { setBuddy({ buddyPos: p }); return p })
+            setPos((p) => { setBuddy({ buddyPos: p }); home.current = p; return p })
             if (Math.random() < 0.35) say({ text: pick(['Ooh, nice view from here.', 'Comfy. I will stay.', 'Wheee! Again?', 'Careful, I bruise like a peach.']) }, 3500)
           } else { react('hop'); next() }
         }}
