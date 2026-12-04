@@ -76,6 +76,18 @@ export interface Verification {
 export type CommunityKind = 'club' | 'hangout'
 export type JoinPolicy = 'open' | 'approval'
 
+/** One question a club asks everyone who applies. Answers become the member's club profile. */
+export type QuestionKind = 'short' | 'long' | 'single' | 'multi' | 'number'
+export interface JoinQuestion {
+  id: ID
+  label: string
+  kind: QuestionKind
+  options: string[] // for single / multi choice, set by the heads
+  required: boolean
+  hint?: string
+}
+export type Answers = Record<ID, string | string[]>
+
 export interface Community {
   id: ID
   name: string
@@ -93,6 +105,7 @@ export interface Community {
   verification: Verification
   avatar?: string | null // club picture (data URL)
   wallpaper?: string | null // 'p:<preset>' or an image data URL
+  questions?: JoinQuestion[]
   createdBy: ID
   createdAt: number
 }
@@ -104,6 +117,7 @@ export interface Membership {
   alias: string // the member name used inside this community
   domainIds: ID[]
   joinedAt: number
+  answers?: Answers // club profile, seen by the member and the people who approve members
 }
 
 export interface JoinRequest {
@@ -112,6 +126,7 @@ export interface JoinRequest {
   userId: ID
   note: string
   at: number
+  answers?: Answers
 }
 
 export type TaskStatus = 'todo' | 'doing' | 'review' | 'done'

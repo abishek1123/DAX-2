@@ -1,5 +1,6 @@
 import { defaultRoles } from './perms'
-import type { Award, ClubEvent, Community, Doc, Domain, Verification, FriendRequest, JoinRequest, Membership, Message, Notice, Post, Task, User } from './types'
+import { defaultQuestions } from './questions'
+import type { Answers, Award, ClubEvent, Community, Doc, Domain, Verification, FriendRequest, JoinRequest, Membership, Message, Notice, Post, Task, User } from './types'
 import { addDays } from './util'
 
 export const DEMO_PASS_HASH = 'ed30ceaae3215468c80ad367ac52266e6d83c5a8197abd253e471f5fb8128a99' // "demo1234"
@@ -154,9 +155,33 @@ export function makeSeed(now = Date.now()): SeedState {
     mem('lounge', 'arjun', 'head', 'ArjunGG'), mem('lounge', 'kabir', 'member', 'kab'),
   ]
 
+  // join questions: every community starts with the default set, with skills to match the club
+  const SKILLS: Record<string, string[]> = {
+    robotics: ['CAD / SolidWorks', 'Electronics', 'Embedded C', 'Python', 'ROS', '3D printing', 'Fabrication', 'Graphic design', 'Writing', 'Sponsorship'],
+    photo: ['Photography', 'Video editing', 'Lightroom', 'Drone flying', 'Writing', 'Graphic design'],
+    debate: ['Public speaking', 'Research', 'Writing', 'Quizzing', 'Event management'],
+    riff: ['Vocals', 'Guitar', 'Keys', 'Drums', 'Dance', 'Sound engineering'],
+    arts: ['Sketching', 'Painting', 'Digital art', 'Calligraphy', 'Crafts', 'Graphic design'],
+    ecell: ['Pitching', 'Finance', 'Marketing', 'Programming', 'Design', 'Event management'],
+  }
+  for (const c of communities) c.questions = defaultQuestions(c.kind, SKILLS[c.id])
+  const prof = (year: string, branch: string, reg: string, stay: 'Hosteller' | 'Day scholar', room: string, skills: string[], free: string[], hours: string, why: string): Answers => ({
+    q_year: year, q_branch: branch, q_reg: reg, q_stay: stay, ...(room ? { q_room: room } : {}), q_skills: skills, q_free: free, q_hours: hours, q_why: why,
+  })
+  const PROFILES: Record<string, Answers> = {
+    'robotics:aarav': prof('3rd year', 'B.Tech ECE', '22BEC1042', 'Hosteller', 'Q-block 512', ['Electronics', 'Embedded C', 'Python'], ['Weekday evenings', 'Saturday'], '10', 'Started the club, still here for the robots.'),
+    'robotics:diya': prof('3rd year', 'B.Tech Mechanical', '22BME0311', 'Hosteller', 'G-block 208', ['CAD / SolidWorks', 'Fabrication', '3D printing'], ['Weekday evenings', 'Sunday'], '8', 'I want to build the combat bot chassis.'),
+    'robotics:kabir': prof('3rd year', 'B.Tech CSE', '22BCE2210', 'Day scholar', '', ['Embedded C', 'Python', 'ROS'], ['Weekday nights', 'Saturday', 'Sunday'], '6', 'Firmware is fun when it works.'),
+    'robotics:rohan': prof('2nd year', 'B.Tech EEE', '23BEE0412', 'Hosteller', 'K-block 114', ['Electronics', 'Fabrication'], ['Weekday evenings', 'Saturday'], '6', 'Want to learn PCB design.'),
+    'robotics:farhan': prof('2nd year', 'B.Des', '23BDS0055', 'Day scholar', '', ['Graphic design', 'Writing', 'Sponsorship'], ['Saturday', 'Sunday'], '4', 'Posters and sponsors, I got you.'),
+    'robotics:nikhil': prof('4th year', 'B.Tech CSE', '21BCE0990', 'Hosteller', 'Q-block 307', ['Python', 'Sponsorship'], ['Weekday nights'], '3', 'Helping out with the mech team in my final year.'),
+  }
+  for (const m of memberships) { const a = PROFILES[m.communityId + ':' + m.userId]; if (a) m.answers = a }
   const joinRequests: JoinRequest[] = [
-    { id: 'jr1', communityId: 'robotics', userId: 'sara', note: 'Want to help with the design side of the combat bot.', at: now - 5 * H },
-    { id: 'jr2', communityId: 'robotics', userId: 'priya', note: 'First year, no experience but really keen to learn.', at: now - 26 * H },
+    { id: 'jr1', communityId: 'robotics', userId: 'sara', note: 'Want to help with the design side of the combat bot.', at: now - 5 * H,
+      answers: prof('2nd year', 'B.Des Industrial', '23BDS0102', 'Hosteller', 'G-block 415', ['CAD / SolidWorks', 'Graphic design', '3D printing'], ['Weekday evenings', 'Sunday'], '6', 'I design products and want to see one fight.') },
+    { id: 'jr2', communityId: 'robotics', userId: 'priya', note: 'First year, no experience but really keen to learn.', at: now - 26 * H,
+      answers: prof('1st year', 'B.Tech ECE', '24BEC0877', 'Day scholar', '', ['Python', 'Writing'], ['Weekday evenings', 'Saturday', 'Sunday'], '8', 'Robots look fun and I learn fast.') },
   ]
 
   const t = (id: string, communityId: string, title: string, status: Task['status'], priority: Task['priority'], assigneeIds: string[], due: number | null, labels: string[], extra: Partial<Task> = {}): Task => ({

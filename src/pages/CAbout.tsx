@@ -5,6 +5,7 @@ import { can, levelOf, roleOf, useCommunity, useStore } from '../core/store'
 import type { ID } from '../core/types'
 import { dueLabel, eventWhen } from '../core/util'
 import { Confirm, toast } from '../shared/ui'
+import { EditMyAnswers } from './JoinForm'
 import { wallpaperCss } from '../shared/wallpaper'
 import { STATUSES, TaskModal } from './Tasks'
 
@@ -14,6 +15,7 @@ export function CAbout() {
   const s = useStore()
   const [leaving, setLeaving] = useState(false)
   const [task, setTask] = useState<ID | null>(null)
+  const [profile, setProfile] = useState(false)
   const meId = s.meId!
   const domainId = s.domainId
   const domain = c?.domains.find((d) => d.id === domainId) ?? null
@@ -66,6 +68,12 @@ export function CAbout() {
         </div>
       </section>
 
+      {(c.questions ?? []).length > 0 && !Object.keys(s.memberships.find((m) => m.communityId === c.id && m.userId === meId)?.answers ?? {}).length && (
+        <div className="profile-nudge glass" id="profile-nudge">
+          <div className="grow"><strong>Fill in your {c.name} profile</strong><div className="faint">{c.questions!.length} quick questions the heads ask everyone. Only they can see your answers.</div></div>
+          <button className="btn sm primary" onClick={() => setProfile(true)}>Fill in</button>
+        </div>
+      )}
       <DomainBar />
 
       <div className="stat-row">
@@ -164,6 +172,7 @@ export function CAbout() {
           </section>
         )}
       </div>
+      {profile && <EditMyAnswers c={c} onClose={() => setProfile(false)} />}
       {task && <TaskModal taskId={task} onClose={() => setTask(null)} />}
       {leaving && <Confirm title={`Leave ${c.name}?`} body="You lose access to its chat, tasks and documents. You can ask to join again later." action="Leave" danger
         onYes={() => { const r = s.leaveCommunity(c.id); toast(r.ok ? `You left ${c.name}` : r.error, r.ok ? 'ok' : 'bad') }} onClose={() => setLeaving(false)} />}

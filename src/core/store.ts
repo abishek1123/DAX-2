@@ -2,8 +2,10 @@ import { create } from 'zustand'
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
 import { immer } from 'zustand/middleware/immer'
 import { defaultRoles } from './perms'
+import { checkAnswers, cleanAnswers, defaultQuestions } from './questions'
 import { makeSeed, noVerification, type SeedState } from './seed'
 import type {
+  Answers, JoinQuestion,
   ChannelKind, ClubEvent, Community, CommunityKind, Doc, FileRef, ID, JoinPolicy, Perm, Post, Priority, Screen, Task, TaskStatus, User, View,
 } from './types'
 import { emailOk, hashPass, inviteCode, nickOk, uid } from './util'
@@ -67,7 +69,12 @@ export interface Store extends SeedState, UIState {
   addDomain: (cid: ID, name: string, color: string, description: string) => Result
   deleteDomain: (cid: ID, domainId: ID) => void
   toggleDomainMembership: (cid: ID, domainId: ID) => void
-  joinCommunity: (id: ID, note?: string) => 'joined' | 'requested' | 'already'
+  joinCommunity: (id: ID, note?: string, answers?: Answers) => 'joined' | 'requested' | 'already' | 'incomplete'
+  addQuestion: (cid: ID, q: Omit<JoinQuestion, 'id'>) => { ok: true } | { ok: false; error: string }
+  updateQuestion: (cid: ID, qid: ID, patch: Partial<Omit<JoinQuestion, 'id'>>) => void
+  deleteQuestion: (cid: ID, qid: ID) => void
+  moveQuestion: (cid: ID, qid: ID, dir: -1 | 1) => void
+  saveMyAnswers: (cid: ID, answers: Answers) => { ok: true } | { ok: false; error: string }
   joinByCode: (code: string) => { ok: boolean; message: string; id?: ID }
   leaveCommunity: (id: ID) => Result
   updateCommunity: (id: ID, patch: Partial<{ name: string; tagline: string; description: string; color: string; joinPolicy: JoinPolicy; tags: string[]; avatar: string | null; wallpaper: string | null }>) => void
@@ -158,6 +165,8 @@ export const levelOf = (points: number) => {
 }
 
 export const isHead = (s: SeedState, cid: ID, userId: ID | null) => roleOf(s, cid, userId)?.rank === 0
+/** Heads (and anyone allowed to edit the community) manage the join questions. */
+export const canEditQs = (s: SeedState & { meId?: ID | null }, cid: ID) => isHead(s, cid, s.meId ?? null) || can(s, cid, s.meId ?? null, 'edit_community')
 
 export function areFriends(s: SeedState, a: ID, b: ID) {
   return s.friends.some(([x, y]) => (x === a && y === b) || (x === b && y === a))
@@ -298,7 +307,7 @@ export const useStore = create<Store>()(
           set((s) => {
             s.communities.push({
               id, name: p.name.trim(), kind: p.kind, tagline: p.tagline.trim(), description: '', tags: p.tags, color: p.color,
-              joinPolicy: p.joinPolicy, inviteCode: inviteCode(), roles: defaultRoles(p.kind), folders: ['General'], createdBy: s.meId!, createdAt: Date.now(), domains: [],
+              joinPolicy: p.joinPolicy, inviteCode: inviteCode(), roles: defaultRoles(p.kind), questions: defaultQuestions(p.kind), folders: ['General'], createdBy: s.meId!, createdAt: Date.now(), domains: [],
               verification: p.verify ? { ...noVerification(), ...trimV(p.verify), status: 'pending', requestedAt: Date.now() } : noVerification(),
               channels: [
                 { id: id + '-ann', name: 'announcements', kind: 'text', topic: 'Only heads and core can post here', headsOnly: true },
@@ -363,28 +372,75 @@ export const useStore = create<Store>()(
             m.domainIds = m.domainIds.includes(domainId) ? m.domainIds.filter((x) => x !== domainId) : [...m.domainIds, domainId]
           }),
 
-        joinCommunity: (id, note = '') => {
+        joinCommunity: (id, note = '', answers = {}) => {
           const s0 = get()
           const meId = s0.meId!
           if (membership(s0, id, meId)) return 'already'
           const c = s0.communities.find((x) => x.id === id)
           if (!c) return 'already'
+          const qs = c.questions ?? []
+          if (checkAnswers(qs, answers)) return 'incomplete'
+          const a = cleanAnswers(qs, answers)
           if (c.joinPolicy === 'open') {
             set((s) => {
               const u = s.users.find((x) => x.id === meId)!
-              s.memberships.push({ communityId: id, userId: meId, roleId: 'member', alias: u.nickname, domainIds: [], joinedAt: Date.now() })
+              s.memberships.push({ communityId: id, userId: meId, roleId: 'member', alias: u.nickname, domainIds: [], joinedAt: Date.now(), answers: a })
             })
             return 'joined'
           }
           if (s0.joinRequests.some((r) => r.communityId === id && r.userId === meId)) return 'requested'
           set((s) => {
-            s.joinRequests.push({ id: uid('jr'), communityId: id, userId: meId, note, at: Date.now() })
+            s.joinRequests.push({ id: uid('jr'), communityId: id, userId: meId, note: note.trim().slice(0, 300), at: Date.now(), answers: a })
             const u = s.users.find((x) => x.id === meId)!
             for (const m of s.memberships.filter((m) => m.communityId === id)) {
               if (can(s, id, m.userId, 'approve_members')) notify(s, m.userId, `${u.nickname} asked to join ${c.name}`, { communityId: id, view: 'c:members' })
             }
           })
           return 'requested'
+        },
+
+        addQuestion: (cid, q) => {
+          if (!canEditQs(get(), cid)) return { ok: false, error: 'Only heads can change the join questions.' }
+          const label = q.label.trim()
+          if (label.length < 2) return { ok: false, error: 'Write the question first.' }
+          const options = [...new Set(q.options.map((o) => o.trim()).filter(Boolean))].slice(0, 30)
+          if ((q.kind === 'single' || q.kind === 'multi') && options.length < 2) return { ok: false, error: 'Give at least two options to choose from.' }
+          set((s) => {
+            const c = s.communities.find((x) => x.id === cid)!
+            c.questions = [...(c.questions ?? []), { ...q, id: uid('q'), label: label.slice(0, 120), options: q.kind === 'single' || q.kind === 'multi' ? options : [], hint: q.hint?.trim() || undefined }]
+          })
+          return { ok: true }
+        },
+        updateQuestion: (cid, qid, patch) => set((s) => {
+          if (!canEditQs(s, cid)) return
+          const q = s.communities.find((x) => x.id === cid)?.questions?.find((x) => x.id === qid)
+          if (!q) return
+          if (patch.label !== undefined && patch.label.trim()) q.label = patch.label.trim().slice(0, 120)
+          if (patch.required !== undefined) q.required = patch.required
+          if (patch.hint !== undefined) q.hint = patch.hint.trim() || undefined
+          if (patch.options) q.options = [...new Set(patch.options.map((o) => o.trim()).filter(Boolean))].slice(0, 30)
+        }),
+        deleteQuestion: (cid, qid) => set((s) => {
+          if (!canEditQs(s, cid)) return
+          const c = s.communities.find((x) => x.id === cid)!
+          c.questions = (c.questions ?? []).filter((q) => q.id !== qid)
+        }),
+        moveQuestion: (cid, qid, dir) => set((s) => {
+          if (!canEditQs(s, cid)) return
+          const qs = s.communities.find((x) => x.id === cid)?.questions
+          if (!qs) return
+          const i = qs.findIndex((q) => q.id === qid), j = i + dir
+          if (i < 0 || j < 0 || j >= qs.length) return
+          ;[qs[i], qs[j]] = [qs[j]!, qs[i]!]
+        }),
+        saveMyAnswers: (cid, answers) => {
+          const s0 = get()
+          const c = s0.communities.find((x) => x.id === cid)
+          if (!c || !membership(s0, cid, s0.meId)) return { ok: false, error: 'You are not in this community.' }
+          const err = checkAnswers(c.questions ?? [], answers)
+          if (err) return { ok: false, error: err }
+          set((s) => { membership(s, cid, s.meId)!.answers = cleanAnswers(c.questions ?? [], answers) })
+          return { ok: true }
         },
 
         joinByCode: (code) => {
@@ -429,7 +485,7 @@ export const useStore = create<Store>()(
             const r = s.joinRequests.find((x) => x.id === reqId)
             if (!r || !can(s, r.communityId, s.meId, 'approve_members')) return
             const u = s.users.find((x) => x.id === r.userId)!
-            if (!membership(s, r.communityId, r.userId)) s.memberships.push({ communityId: r.communityId, userId: r.userId, roleId: 'member', alias: u.nickname, domainIds: [], joinedAt: Date.now() })
+            if (!membership(s, r.communityId, r.userId)) s.memberships.push({ communityId: r.communityId, userId: r.userId, roleId: 'member', alias: u.nickname, domainIds: [], joinedAt: Date.now(), answers: r.answers ?? {} })
             s.joinRequests = s.joinRequests.filter((x) => x.id !== reqId)
             const c = s.communities.find((x) => x.id === r.communityId)!
             notify(s, r.userId, `You were accepted into ${c.name}`, { communityId: c.id, view: 'c:about' })
@@ -813,7 +869,7 @@ export const useStore = create<Store>()(
     }),
     {
       name: STORAGE_KEY,
-      version: 3,
+      version: 4,
       // older saved data lacks domains, points and verification, so start fresh from the sample data
       migrate: () => ({ ...makeSeed(), ...initialUI }) as unknown as Store,
       storage: createJSONStorage(() => safeStorage),

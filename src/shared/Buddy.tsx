@@ -10,6 +10,7 @@ type Line = { text: string; act?: { label: string; view: View; cid?: string | nu
 
 const SIZE = 78
 const EDGE = 16
+const HOME_LIFT = 118 // sits above composers and bottom bars so it never covers a Send button
 
 const WITTY = [
   'I alphabetised your tasks. Then I un-alphabetised them. Character building.',
@@ -89,7 +90,7 @@ export function Buddy() {
   const setBuddy = usePrefs((p) => p.setBuddy)
   const go = useStore((s) => s.go)
   const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState(() => saved ?? { x: innerWidth - SIZE - EDGE, y: innerHeight - SIZE - EDGE - 6 })
+  const [pos, setPos] = useState(() => saved ?? { x: innerWidth - SIZE - EDGE, y: innerHeight - SIZE - HOME_LIFT })
   const [line, setLine] = useState<Line | null>(null)
   const [picker, setPicker] = useState(false)
   const [mood, setMood] = useState<'' | 'hop' | 'spin' | 'held' | 'wave'>('')
@@ -172,7 +173,7 @@ export function Buddy() {
       if (!roaming.current) return
       roaming.current = false
       // you're back: hurry home
-      const h = home.current ?? { x: innerWidth - SIZE - EDGE, y: innerHeight - SIZE - EDGE - 6 }
+      const h = home.current ?? { x: innerWidth - SIZE - EDGE, y: innerHeight - SIZE - HOME_LIFT }
       stroll(clampRef.current(h), 900)
       if (Math.random() < 0.5) window.setTimeout(() => say({ text: pick(['Oh! You are back. I was just… stretching.', 'I was not exploring, I was guarding.', 'Missed you. Also I found a crumb.']) }, 3500), 500)
     }

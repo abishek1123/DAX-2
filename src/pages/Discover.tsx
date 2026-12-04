@@ -5,6 +5,7 @@ import { allInterests } from '../core/seed'
 import { useMe, useStore } from '../core/store'
 import type { CommunityKind, JoinPolicy } from '../core/types'
 import { CBadge, Empty, Modal, toast } from '../shared/ui'
+import { JoinModal } from './JoinForm'
 
 const COLORS = ['#4f8cff', '#ff7a59', '#a78bfa', '#22c55e', '#f5b544', '#14b8a6', '#f472b6', '#ef4444']
 
@@ -92,6 +93,7 @@ export function Discover() {
   const [panel, setPanel] = useState(false)
   const [draft, setDraft] = useState<{ tag: string | null; kind: Kind; join: Join }>({ tag: null, kind: 'all', join: 'any' })
   const [codeOpen, setCodeOpen] = useState(false)
+  const [applying, setApplying] = useState<string | null>(null)
   const active = (tag ? 1 : 0) + (kind !== 'all' ? 1 : 0) + (join !== 'any' ? 1 : 0)
   const topics = useMemo(() => allInterests(s.communities), [s.communities])
   const [code, setCode] = useState('')
@@ -182,15 +184,17 @@ export function Discover() {
               <div>
                 {joined ? <button className="btn sm" onClick={() => s.go('c:about', c.id)}>Open</button>
                   : requested ? <button className="btn sm" disabled>Request sent</button>
-                  : <button className="btn sm primary" onClick={() => {
+                  : <button className="btn sm primary" data-join={c.id} onClick={() => {
+                      if ((c.questions ?? []).length || c.joinPolicy !== 'open') return setApplying(c.id)
                       const r = s.joinCommunity(c.id)
                       toast(r === 'joined' ? `You joined ${c.name}` : `Request sent to ${c.name}'s heads`)
-                    }}>{c.joinPolicy === 'open' ? 'Join' : 'Ask to join'}</button>}
+                    }}>{c.joinPolicy === 'open' ? 'Join' : 'Apply to join'}</button>}
               </div>
             </section>
           )
         })}
       </div>
+      {applying && (() => { const ac = s.communities.find((x) => x.id === applying); return ac ? <JoinModal c={ac} onClose={() => setApplying(null)} /> : null })()}
     </div>
   )
 }

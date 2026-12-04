@@ -1,4 +1,4 @@
-import { Check, Search, UserMinus, UserPlus, X } from 'lucide-react'
+import { Check, ChevronDown, ClipboardList, Pencil, Search, UserMinus, UserPlus, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Name, UserAvatar } from '../app/common'
 import { areFriends, can, isHead, roleOf, useCommunity, useStore } from '../core/store'
@@ -6,9 +6,11 @@ import type { ID } from '../core/types'
 import { timeAgo } from '../core/util'
 import { Confirm, Modal, toast } from '../shared/ui'
 import { Select } from '../shared/Select'
+import { AnswerChips, AnswerList, EditMyAnswers } from './JoinForm'
 
 function MemberProfile({ userId, cid, onClose }: { userId: ID; cid: ID; onClose: () => void }) {
   const s = useStore()
+  const [editing, setEditing] = useState(false)
   const u = s.users.find((x) => x.id === userId)
   const m = s.memberships.find((x) => x.communityId === cid && x.userId === userId)
   if (!u || !m) return null
@@ -16,7 +18,13 @@ function MemberProfile({ userId, cid, onClose }: { userId: ID; cid: ID; onClose:
   const head = isHead(s, cid, s.meId)
   const friend = areFriends(s, s.meId!, userId)
   const sent = s.friendRequests.some((r) => r.from === s.meId && r.to === userId)
+  const c = s.communities.find((x) => x.id === cid)!
+  const self = userId === s.meId
+  const seesProfile = self || can(s, cid, s.meId, 'approve_members')
+  const qs = c.questions ?? []
   return (
+    <>
+
     <Modal title="Member" onClose={onClose} footer={userId !== s.meId ? <>
       {friend ? <button className="btn primary" onClick={() => { s.openDM(userId); onClose() }}>Message</button>
         : <button className="btn primary" disabled={sent} onClick={() => { const r = s.sendFriendRequestTo(userId); toast(r.ok ? 'Friend request sent' : r.error, r.ok ? 'ok' : 'bad') }}><UserPlus size={15} /> {sent ? 'Request sent' : 'Add friend'}</button>}
@@ -32,7 +40,18 @@ function MemberProfile({ userId, cid, onClose }: { userId: ID; cid: ID; onClose:
           {u.languages.length > 0 && <div className="muted">Speaks {u.languages.join(', ')}</div>}
         </div>
       ) : <div className="faint">Real names and personal details are only shown to heads{u.privacy !== 'heads' ? ' and friends' : ''}.</div>}
+      {seesProfile && qs.length > 0 && (
+        <div className="glass-soft member-profile" id="member-profile">
+          <div className="spread">
+            <div className="section-title row" style={{ gap: 6 }}><ClipboardList size={14} /> Club profile {!self && <span className="faint" style={{ fontWeight: 500 }}>· visible to people who approve members</span>}</div>
+            {self && <button className="btn sm" onClick={() => setEditing(true)} id="edit-my-answers"><Pencil size={13} /> {m.answers && Object.keys(m.answers).length ? 'Edit' : 'Fill in'}</button>}
+          </div>
+          <AnswerList questions={qs} answers={m.answers} />
+        </div>
+      )}
     </Modal>
+    {editing && <EditMyAnswers c={c} onClose={() => setEditing(false)} />}
+    </>
   )
 }
 
@@ -45,6 +64,9 @@ export function CMembers() {
   const [removing, setRemoving] = useState<ID | null>(null)
   const [group, setGroup] = useState<ID | 'all'>('all')
   const [sort, setSort] = useState<'group' | 'name' | 'new'>('group')
+  const [skill, setSkill] = useState('')
+  const [openReq, setOpenReq] = useState<ID | null>(null)
+  const skillQ = c?.questions?.find((q) => q.kind === 'multi' && /skill/i.test(q.label))
   const all = useMemo(() => (c ? s.memberships.filter((m) => m.communityId === c.id) : []), [c, s.memberships])
   const members = useMemo(() => {
     if (!c) return []
@@ -52,9 +74,10 @@ export function CMembers() {
     const rank = (id: ID) => c.roles.find((r) => r.id === id)?.rank ?? 9
     return all
       .filter((m) => group === 'all' || m.roleId === group)
+      .filter((m) => !skill || (Array.isArray(m.answers?.[skillQ?.id ?? '']) && (m.answers![skillQ!.id] as string[]).includes(skill)))
       .filter((m) => !t || m.alias.toLowerCase().includes(t) || s.users.find((u) => u.id === m.userId)?.nickname.toLowerCase().includes(t))
       .sort((a, b) => sort === 'new' ? b.joinedAt - a.joinedAt : sort === 'name' ? a.alias.localeCompare(b.alias) : rank(a.roleId) - rank(b.roleId) || a.alias.localeCompare(b.alias))
-  }, [c, all, s.users, q, group, sort])
+  }, [c, all, s.users, q, group, sort, skill, skillQ])
   if (!c) return null
   const requests = s.joinRequests.filter((r) => r.communityId === c.id)
   const canApprove = can(s, c.id, meId, 'approve_members')
@@ -77,11 +100,19 @@ export function CMembers() {
           <div className="card-head"><h3>Join requests</h3><span className="tag warn">{requests.length} waiting</span></div>
           <div className="list">
             {requests.map((r) => (
-              <div key={r.id} className="li">
-                <UserAvatar id={r.userId} size={36} />
-                <div className="grow"><div className="li-title"><Name id={r.userId} /></div><div className="li-sub" style={{ whiteSpace: 'normal' }}>{r.note || 'No note'} · {timeAgo(r.at)}</div></div>
-                <button className="btn sm" onClick={() => { s.declineRequest(r.id); toast('Request declined') }}><X size={14} /> Decline</button>
-                <button className="btn sm primary" onClick={() => { s.approveRequest(r.id); toast('Approved and added as Member') }}><Check size={14} /> Approve</button>
+              <div key={r.id} className="req">
+                <div className="li">
+                  <UserAvatar id={r.userId} size={36} />
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="li-title"><Name id={r.userId} /> <span className="faint" style={{ fontWeight: 500 }}>· {timeAgo(r.at)}</span></div>
+                    {r.note && <div className="li-sub" style={{ whiteSpace: 'normal' }}>{r.note}</div>}
+                    <AnswerChips questions={c.questions ?? []} answers={r.answers} />
+                  </div>
+                  <button className="btn sm ghost" onClick={() => setOpenReq(openReq === r.id ? null : r.id)} aria-expanded={openReq === r.id} data-answers={r.id}>Answers <ChevronDown size={14} style={{ transform: openReq === r.id ? 'rotate(180deg)' : undefined, transition: 'transform .2s' }} /></button>
+                  <button className="btn sm" onClick={() => { s.declineRequest(r.id); toast('Request declined') }}><X size={14} /> Decline</button>
+                  <button className="btn sm primary" onClick={() => { s.approveRequest(r.id); toast('Approved and added as Member') }}><Check size={14} /> Approve</button>
+                </div>
+                {openReq === r.id && <div className="req-answers"><AnswerList questions={c.questions ?? []} answers={r.answers} /></div>}
               </div>
             ))}
           </div>
@@ -97,6 +128,12 @@ export function CMembers() {
           })}
         </div>
         <span className="grow" />
+        {canApprove && skillQ && (
+          <Select className="input sm" style={{ width: 'auto' }} value={skill} onChange={(e) => setSkill(e.target.value)} aria-label="Filter by skill" id="member-skill">
+            <option value="">Any skill</option>
+            {skillQ.options.map((o) => <option key={o} value={o}>{o}</option>)}
+          </Select>
+        )}
         <label className="row" style={{ gap: 8 }}><span className="faint">Sort</span>
           <Select className="input sm" style={{ width: 'auto' }} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort members" id="member-sort">
             <option value="group">By group</option>
