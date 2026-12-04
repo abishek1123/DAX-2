@@ -1,0 +1,93 @@
+export const uid = (p = '') => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3)
+
+export const initials = (s: string) =>
+  s
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('') || '?'
+
+export function timeAgo(t: number, now = Date.now()) {
+  const s = Math.max(0, Math.round((now - t) / 1000))
+  if (s < 45) return 'just now'
+  const m = Math.round(s / 60)
+  if (m < 60) return `${m}m ago`
+  const h = Math.round(m / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.round(h / 24)
+  if (d < 7) return `${d}d ago`
+  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+export const clock = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+
+export function dayLabel(t: number) {
+  const d = new Date(t)
+  const today = new Date()
+  const y = new Date()
+  y.setDate(today.getDate() - 1)
+  if (d.toDateString() === today.toDateString()) return 'Today'
+  if (d.toDateString() === y.toDateString()) return 'Yesterday'
+  return d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })
+}
+
+export function eventWhen(t: number) {
+  return new Date(t).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+}
+
+/** yyyy-mm-dd in local time */
+export function isoDay(d: Date) {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+export function addDays(n: number) {
+  const d = new Date()
+  d.setDate(d.getDate() + n)
+  return isoDay(d)
+}
+
+export function dueLabel(due: string | null) {
+  if (!due) return null
+  const [y, m, d] = due.split('-').map(Number)
+  const dt = new Date(y!, m! - 1, d!)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const diff = Math.round((dt.getTime() - today.getTime()) / 86400000)
+  if (diff === 0) return { text: 'Due today', tone: 'warn' as const }
+  if (diff === 1) return { text: 'Due tomorrow', tone: 'warn' as const }
+  if (diff < 0) return { text: `${-diff}d overdue`, tone: 'bad' as const }
+  if (diff < 7) return { text: `Due ${dt.toLocaleDateString(undefined, { weekday: 'short' })}`, tone: 'ok' as const }
+  return { text: `Due ${dt.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`, tone: 'ok' as const }
+}
+
+export function fmtSize(b: number) {
+  if (b < 1024) return `${b} B`
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`
+  return `${(b / 1024 / 1024).toFixed(1)} MB`
+}
+
+export async function hashPass(p: string) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('dax1:' + p))
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+  } catch {
+    // very old browsers / insecure context: weak fallback, mock only
+    let h = 0
+    for (const c of 'dax1:' + p) h = (h * 31 + c.charCodeAt(0)) | 0
+    return 'w' + h.toString(16)
+  }
+}
+
+export const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim())
+export const nickOk = (n: string) => /^[a-zA-Z0-9_.]{3,20}$/.test(n)
+
+export function inviteCode() {
+  const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let s = ''
+  for (let i = 0; i < 6; i++) s += a[Math.floor(Math.random() * a.length)]
+  return s
+}

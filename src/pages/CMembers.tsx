@@ -1,0 +1,194 @@
+import { Check, ChevronDown, ClipboardList, Pencil, Search, UserMinus, UserPlus, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Name, UserAvatar } from '../app/common'
+import { areFriends, can, isHead, roleOf, useCommunity, useStore } from '../core/store'
+import type { ID } from '../core/types'
+import { timeAgo } from '../core/util'
+import { Confirm, Modal, toast } from '../shared/ui'
+import { Select } from '../shared/Select'
+import { AnswerChips, AnswerList, EditMyAnswers } from './JoinForm'
+
+function MemberProfile({ userId, cid, onClose }: { userId: ID; cid: ID; onClose: () => void }) {
+  const s = useStore()
+  const [editing, setEditing] = useState(false)
+  const u = s.users.find((x) => x.id === userId)
+  const m = s.memberships.find((x) => x.communityId === cid && x.userId === userId)
+  if (!u || !m) return null
+  const role = roleOf(s, cid, userId)
+  const head = isHead(s, cid, s.meId)
+  const friend = areFriends(s, s.meId!, userId)
+  const sent = s.friendRequests.some((r) => r.from === s.meId && r.to === userId)
+  const c = s.communities.find((x) => x.id === cid)!
+  const self = userId === s.meId
+  const seesProfile = self || can(s, cid, s.meId, 'approve_members')
+  const qs = c.questions ?? []
+  return (
+    <>
+
+    <Modal title="Member" onClose={onClose} footer={userId !== s.meId ? <>
+      {friend ? <button className="btn primary" onClick={() => { s.openDM(userId); onClose() }}>Message</button>
+        : <button className="btn primary" disabled={sent} onClick={() => { const r = s.sendFriendRequestTo(userId); toast(r.ok ? 'Friend request sent' : r.error, r.ok ? 'ok' : 'bad') }}><UserPlus size={15} /> {sent ? 'Request sent' : 'Add friend'}</button>}
+    </> : undefined}>
+      <div className="row"><UserAvatar id={userId} size={56} /><div><h2><Name id={userId} cid={cid} showReal={false} /></h2><div className="faint">@{u.nickname} · <span style={{ color: role?.color }}>{role?.name}</span> · joined {timeAgo(m.joinedAt)}</div></div></div>
+      {u.bio && <p>{u.bio}</p>}
+      {u.interests.length > 0 && <div className="chips">{u.interests.map((i) => <span key={i} className="tag">{i}</span>)}</div>}
+      {head ? (
+        <div className="glass-soft" style={{ padding: 12, display: 'grid', gap: 4 }}>
+          <div className="section-title">Visible to heads only</div>
+          <div>Real name: <strong>{u.name}</strong></div>
+          <div className="muted">{[u.age && `${u.age} years`, u.gender, u.year, u.college].filter(Boolean).join(' · ') || 'No other details shared'}</div>
+          {u.languages.length > 0 && <div className="muted">Speaks {u.languages.join(', ')}</div>}
+        </div>
+      ) : <div className="faint">Real names and personal details are only shown to heads{u.privacy !== 'heads' ? ' and friends' : ''}.</div>}
+      {seesProfile && qs.length > 0 && (
+        <div className="glass-soft member-profile" id="member-profile">
+          <div className="spread">
+            <div className="section-title row" style={{ gap: 6 }}><ClipboardList size={14} /> Club profile {!self && <span className="faint" style={{ fontWeight: 500 }}>· visible to people who approve members</span>}</div>
+            {self && <button className="btn sm" onClick={() => setEditing(true)} id="edit-my-answers"><Pencil size={13} /> {m.answers && Object.keys(m.answers).length ? 'Edit' : 'Fill in'}</button>}
+          </div>
+          <AnswerList questions={qs} answers={m.answers} />
+        </div>
+      )}
+    </Modal>
+    {editing && <EditMyAnswers c={c} onClose={() => setEditing(false)} />}
+    </>
+  )
+}
+
+export function CMembers() {
+  const c = useCommunity()
+  const s = useStore()
+  const meId = s.meId!
+  const [q, setQ] = useState('')
+  const [view, setView] = useState<ID | null>(null)
+  const [removing, setRemoving] = useState<ID | null>(null)
+  const [group, setGroup] = useState<ID | 'all'>('all')
+  const [sort, setSort] = useState<'group' | 'name' | 'new'>('group')
+  const [skill, setSkill] = useState('')
+  const [openReq, setOpenReq] = useState<ID | null>(null)
+  const skillQ = c?.questions?.find((q) => q.kind === 'multi' && /skill/i.test(q.label))
+  const all = useMemo(() => (c ? s.memberships.filter((m) => m.communityId === c.id) : []), [c, s.memberships])
+  const members = useMemo(() => {
+    if (!c) return []
+    const t = q.trim().toLowerCase()
+    const rank = (id: ID) => c.roles.find((r) => r.id === id)?.rank ?? 9
+    return all
+      .filter((m) => group === 'all' || m.roleId === group)
+      .filter((m) => !skill || (Array.isArray(m.answers?.[skillQ?.id ?? '']) && (m.answers![skillQ!.id] as string[]).includes(skill)))
+      .filter((m) => !t || m.alias.toLowerCase().includes(t) || s.users.find((u) => u.id === m.userId)?.nickname.toLowerCase().includes(t))
+      .sort((a, b) => sort === 'new' ? b.joinedAt - a.joinedAt : sort === 'name' ? a.alias.localeCompare(b.alias) : rank(a.roleId) - rank(b.roleId) || a.alias.localeCompare(b.alias))
+  }, [c, all, s.users, q, group, sort, skill, skillQ])
+  if (!c) return null
+  const requests = s.joinRequests.filter((r) => r.communityId === c.id)
+  const canApprove = can(s, c.id, meId, 'approve_members')
+  const canRemove = can(s, c.id, meId, 'remove_members')
+  const canRoles = can(s, c.id, meId, 'manage_roles')
+  const myRank = roleOf(s, c.id, meId)?.rank ?? 99
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div><h1>Members</h1></div>
+        <div className="search" style={{ display: 'block' }}>
+          <Search size={17} />
+          <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a member" aria-label="Find a member" />
+        </div>
+      </div>
+
+      {canApprove && requests.length > 0 && (
+        <section className="card glass" id="join-requests">
+          <div className="card-head"><h3>Join requests</h3><span className="tag warn">{requests.length} waiting</span></div>
+          <div className="list">
+            {requests.map((r) => (
+              <div key={r.id} className="req">
+                <div className="li">
+                  <UserAvatar id={r.userId} size={36} />
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="li-title"><Name id={r.userId} /> <span className="faint" style={{ fontWeight: 500 }}>· {timeAgo(r.at)}</span></div>
+                    {r.note && <div className="li-sub" style={{ whiteSpace: 'normal' }}>{r.note}</div>}
+                    <AnswerChips questions={c.questions ?? []} answers={r.answers} />
+                  </div>
+                  <button className="btn sm ghost" onClick={() => setOpenReq(openReq === r.id ? null : r.id)} aria-expanded={openReq === r.id} data-answers={r.id}>Answers <ChevronDown size={14} style={{ transform: openReq === r.id ? 'rotate(180deg)' : undefined, transition: 'transform .2s' }} /></button>
+                  <button className="btn sm" onClick={() => { s.declineRequest(r.id); toast('Request declined') }}><X size={14} /> Decline</button>
+                  <button className="btn sm primary" onClick={() => { s.approveRequest(r.id); toast('Approved and added as Member') }}><Check size={14} /> Approve</button>
+                </div>
+                {openReq === r.id && <div className="req-answers"><AnswerList questions={c.questions ?? []} answers={r.answers} /></div>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div className="row wrap" style={{ gap: 10 }}>
+        <div className="chips" role="group" aria-label="Filter by group" id="member-groups">
+          <button className={'chip' + (group === 'all' ? ' on' : '')} onClick={() => setGroup('all')}>Everyone <span className="n">{all.length}</span></button>
+          {c.roles.map((r) => {
+            const n = all.filter((m) => m.roleId === r.id).length
+            return <button key={r.id} className={'chip' + (group === r.id ? ' on' : '')} aria-pressed={group === r.id} onClick={() => setGroup(r.id)}><span className="dot" style={{ background: r.color }} />{r.name} <span className="n">{n}</span></button>
+          })}
+        </div>
+        <span className="grow" />
+        {canApprove && skillQ && (
+          <Select className="input sm" style={{ width: 'auto' }} value={skill} onChange={(e) => setSkill(e.target.value)} aria-label="Filter by skill" id="member-skill">
+            <option value="">Any skill</option>
+            {skillQ.options.map((o) => <option key={o} value={o}>{o}</option>)}
+          </Select>
+        )}
+        <label className="row" style={{ gap: 8 }}><span className="faint">Sort</span>
+          <Select className="input sm" style={{ width: 'auto' }} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort members" id="member-sort">
+            <option value="group">By group</option>
+            <option value="name">Name A to Z</option>
+            <option value="new">Newest first</option>
+          </Select>
+        </label>
+      </div>
+
+      <section className="card glass" style={{ padding: 8 }}>
+        <table className="mtable">
+          <thead><tr><th>Member</th><th>Role</th><th className="hide-sm">Joined</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+          <tbody>
+            {members.length === 0 && <tr><td colSpan={4} className="faint" style={{ textAlign: 'center', padding: 18 }}>Nobody here.</td></tr>}
+            {members.flatMap((m, i) => {
+              const role = c.roles.find((r) => r.id === m.roleId)
+              const heading = sort === 'group' && group === 'all' && (i === 0 || members[i - 1]!.roleId !== m.roleId)
+                ? <tr key={'g' + m.roleId} className="group-row"><td colSpan={4}><span className="dot" style={{ background: role?.color }} /><span>{role?.name}</span><span className="faint">{all.filter((x) => x.roleId === m.roleId).length}</span></td></tr> : null
+              const theirRank = role?.rank ?? 99
+              const roleEditable = canRoles && m.userId !== meId && (myRank === 0 || theirRank > myRank)
+              const removable = canRemove && m.userId !== meId && theirRank > myRank
+              return [heading, (
+                <tr key={m.userId}>
+                  <td>
+                    <button className="row" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', color: 'var(--ink)' }} onClick={() => setView(m.userId)}>
+                      <UserAvatar id={m.userId} size={34} />
+                      <div style={{ minWidth: 0 }}><div style={{ fontWeight: 650 }}><Name id={m.userId} cid={c.id} /></div>{m.userId === meId && <div className="faint">You</div>}</div>
+                    </button>
+                  </td>
+                  <td>
+                    {roleEditable ? (
+                      <Select className="input sm" style={{ width: 'auto' }} value={m.roleId} aria-label="Role"
+                        onChange={(e) => {
+                          const before = m.roleId
+                          s.setRole(c.id, m.userId, e.target.value)
+                          const after = useStore.getState().memberships.find((x) => x.communityId === c.id && x.userId === m.userId)?.roleId
+                          toast(after !== before ? 'Role updated' : 'You cannot give that role', after !== before ? 'ok' : 'bad')
+                        }}>
+                        {c.roles.filter((r) => myRank === 0 || r.rank > myRank).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                      </Select>
+                    ) : <span className="tag" style={{ color: role?.color }}><span className="dot" style={{ background: role?.color }} /> {role?.name}</span>}
+                  </td>
+                  <td className="hide-sm faint">{timeAgo(m.joinedAt)}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    {removable && <button className="btn sm danger" onClick={() => setRemoving(m.userId)}><UserMinus size={14} /> Remove</button>}
+                  </td>
+                </tr>
+              )]
+            })}
+          </tbody>
+        </table>
+      </section>
+      {view && <MemberProfile userId={view} cid={c.id} onClose={() => setView(null)} />}
+      {removing && <Confirm title="Remove this member?" body={<>They lose access to {c.name} and are unassigned from its tasks. They can ask to join again.</>} action="Remove" danger
+        onYes={() => { s.removeMember(c.id, removing); toast('Member removed') }} onClose={() => setRemoving(null)} />}
+    </div>
+  )
+}
