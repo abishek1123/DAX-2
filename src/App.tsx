@@ -1,4 +1,5 @@
 import { Sparkles } from './shared/Sparkles'
+import { Buddy } from './shared/Buddy'
 import { Moon, Sun } from 'lucide-react'
 import { useEffect } from 'react'
 import { Shell } from './app/Shells'
@@ -43,6 +44,7 @@ export default function App() {
       {s === 'register' && <Register />}
       {s === 'onboarding' && <Onboarding />}
       {s === 'app' && <Shell />}
+      {s === 'app' && <Buddy />}
       {s !== 'app' && <AuthModeSwitch />}
       <Toasts />
       <Sparkles />

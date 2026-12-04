@@ -7,6 +7,10 @@ interface Prefs {
   mode: Mode
   sound: boolean // tick sound on the task wheel
   sideCollapsed: boolean
+  buddy: string
+  buddyHidden: boolean
+  buddyPos: { x: number; y: number } | null
+  setBuddy: (p: Partial<{ buddy: string; buddyHidden: boolean; buddyPos: { x: number; y: number } | null }>) => void
   toggleSide: () => void
   setMode: (m: Mode) => void
   toggleMode: () => void
@@ -23,6 +27,10 @@ export const usePrefs = create<Prefs>()(
       mode: systemDark() ? 'dark' : 'light',
       sound: true,
       sideCollapsed: false,
+      buddy: 'pip',
+      buddyHidden: false,
+      buddyPos: null,
+      setBuddy: (p) => set(p),
       toggleSide: () => set((s) => ({ sideCollapsed: !s.sideCollapsed })),
       setMode: (mode) => set({ mode }),
       toggleMode: () => set((s) => ({ mode: s.mode === 'dark' ? 'light' : 'dark' })),
