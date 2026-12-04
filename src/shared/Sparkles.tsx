@@ -1,11 +1,15 @@
 import { useEffect, useRef } from 'react'
 
-/** A glitter trail that follows the mouse: small four-point stars that drift and fade. Mouse only; off for reduced motion. */
-type P = { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; rot: number; spin: number; color: string }
+/**
+ * A soft gold glow tail that sticks to the tip of the mouse pointer and fades
+ * out a moment after it stops. Mouse only; off for reduced motion.
+ */
+type Pt = { x: number; y: number; t: number }
 
-const PALETTE = {
-  dark: ['#ffffff', '#d8e6ff', '#9fc0ff', '#ffe3a8', '#ffb3e1'],
-  light: ['#c9822e', '#e0a64a', '#8a4b22', '#f2c46d', '#b0632c'],
+const LIFE = 220 // ms a point stays in the tail
+const COLORS = {
+  dark: { glow: 'rgba(255, 176, 56, ALPHA)', core: 'rgba(255, 214, 128, ALPHA)', blend: 'source-over' as GlobalCompositeOperation },
+  light: { glow: 'rgba(214, 150, 40, ALPHA)', core: 'rgba(236, 184, 86, ALPHA)', blend: 'source-over' as GlobalCompositeOperation },
 }
 
 export function Sparkles() {
@@ -28,77 +32,72 @@ export function Sparkles() {
       cv.height = Math.round(innerHeight * dpr)
     }
     size()
-    const ps: P[] = []
+    const pts: Pt[] = []
     let raf = 0
-    let lx = -1, ly = -1
-    let prev = performance.now()
 
-    const star = (p: P, a: number) => {
-      const r = p.size
-      ctx.save()
-      ctx.translate(p.x * dpr, p.y * dpr)
-      ctx.rotate(p.rot)
-      ctx.globalAlpha = a
-      ctx.fillStyle = p.color
-      ctx.shadowColor = p.color
-      ctx.shadowBlur = 8 * dpr
-      ctx.beginPath()
-      const R = r * dpr, q = R * 0.28
-      ctx.moveTo(0, -R); ctx.quadraticCurveTo(q, -q, R, 0); ctx.quadraticCurveTo(q, q, 0, R)
-      ctx.quadraticCurveTo(-q, q, -R, 0); ctx.quadraticCurveTo(-q, -q, 0, -R)
-      ctx.fill()
-      ctx.restore()
-    }
-
-    const frame = (now: number) => {
-      const dt = Math.min(40, now - prev) / 16.7
-      prev = now
+    // the tail is drawn solid on a scratch layer (so overlapping segments never show as beads),
+    // then laid on screen twice: once blurred for the glow, once sharp for the core
+    const off = document.createElement('canvas')
+    const octx = off.getContext('2d')!
+    const frame = () => {
+      const now = performance.now()
+      while (pts.length && now - pts[0]!.t > LIFE) pts.shift()
       ctx.clearRect(0, 0, cv.width, cv.height)
-      for (let i = ps.length - 1; i >= 0; i--) {
-        const p = ps[i]!
-        p.life += dt
-        if (p.life >= p.max) { ps.splice(i, 1); continue }
-        p.x += p.vx * dt
-        p.y += p.vy * dt
-        p.vy += 0.03 * dt
-        p.vx *= 0.97
-        p.rot += p.spin * dt
-        const t = p.life / p.max
-        star(p, (1 - t) * (t < 0.15 ? t / 0.15 : 1))
+      if (pts.length > 1) {
+        const pal = document.documentElement.dataset.mode === 'dark' ? COLORS.dark : COLORS.light
+        if (off.width !== cv.width || off.height !== cv.height) { off.width = cv.width; off.height = cv.height }
+        octx.clearRect(0, 0, off.width, off.height)
+        octx.lineCap = 'round'
+        octx.lineJoin = 'round'
+        octx.strokeStyle = pal.core.replace('ALPHA', '1')
+        const n = pts.length
+        for (let i = 1; i < n; i++) {
+          const a = pts[i - 1]!, b = pts[i]!
+          const age = Math.min(1, (now - b.t) / LIFE) // 0 at the cursor, 1 at the end of the tail
+          const k = (i / (n - 1)) * (1 - age) // tapers toward the tail
+          if (k <= 0.02) continue
+          octx.lineWidth = 4.5 * k * dpr + 0.3
+          octx.beginPath()
+          const p0 = pts[i - 2] ?? a // smooth: curve through the midpoints
+          octx.moveTo(((p0.x + a.x) / 2) * dpr, ((p0.y + a.y) / 2) * dpr)
+          octx.quadraticCurveTo(a.x * dpr, a.y * dpr, ((a.x + b.x) / 2) * dpr, ((a.y + b.y) / 2) * dpr)
+          if (i === n - 1) octx.lineTo(b.x * dpr, b.y * dpr)
+          octx.stroke()
+        }
+        // fade out as a whole once the mouse rests
+        const rest = Math.max(0, 1 - (now - pts[n - 1]!.t) / LIFE)
+        ctx.save()
+        ctx.globalCompositeOperation = pal.blend
+        ctx.shadowColor = pal.glow.replace('ALPHA', '1')
+        ctx.shadowBlur = 18 * dpr
+        ctx.globalAlpha = 0.6 * rest
+        ctx.drawImage(off, 0, 0)
+        ctx.shadowBlur = 0
+        ctx.globalAlpha = 0.75 * rest
+        ctx.drawImage(off, 0, 0)
+        ctx.restore()
       }
-      raf = ps.length ? requestAnimationFrame(frame) : 0
+      raf = pts.length > 1 ? requestAnimationFrame(frame) : 0
+      if (!raf) ctx.clearRect(0, 0, cv.width, cv.height)
     }
 
     const move = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return
-      const x = e.clientX, y = e.clientY
-      if (lx < 0) { lx = x; ly = y; return }
-      const dx = x - lx, dy = y - ly
-      const dist = Math.hypot(dx, dy)
-      lx = x; ly = y
-      if (dist < 2) return
-      const colors = document.documentElement.dataset.mode === 'dark' ? PALETTE.dark : PALETTE.light
-      const n = Math.min(4, 1 + Math.floor(dist / 14))
-      for (let k = 0; k < n && ps.length < 160; k++) {
-        const f = Math.random()
-        ps.push({
-          x: x - dx * f + (Math.random() - 0.5) * 6,
-          y: y - dy * f + (Math.random() - 0.5) * 6,
-          vx: -dx * 0.03 + (Math.random() - 0.5) * 0.8,
-          vy: -dy * 0.03 + (Math.random() - 0.5) * 0.8 - 0.2,
-          life: 0,
-          max: 26 + Math.random() * 22,
-          size: 1.6 + Math.random() * 3.2,
-          rot: Math.random() * Math.PI,
-          spin: (Math.random() - 0.5) * 0.12,
-          color: colors[(Math.random() * colors.length) | 0]!,
-        })
+      const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : []
+      const now = performance.now()
+      for (const ev of list.length ? list : [e]) {
+        const last = pts[pts.length - 1]
+        if (last && Math.abs(last.x - ev.clientX) < 0.5 && Math.abs(last.y - ev.clientY) < 0.5) continue
+        pts.push({ x: ev.clientX, y: ev.clientY, t: now })
       }
-      if (!raf) { prev = performance.now(); raf = requestAnimationFrame(frame) }
+      if (pts.length > 64) pts.splice(0, pts.length - 64)
+      if (!raf) raf = requestAnimationFrame(frame)
     }
+    const leave = () => { pts.length = 0 }
     window.addEventListener('pointermove', move, { passive: true })
+    document.addEventListener('pointerleave', leave)
     window.addEventListener('resize', size)
-    return () => { cancelAnimationFrame(raf); window.removeEventListener('pointermove', move); window.removeEventListener('resize', size) }
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', leave); window.removeEventListener('resize', size) }
   }, [])
   return <canvas ref={ref} className="sparkles" aria-hidden />
 }

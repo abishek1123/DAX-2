@@ -1,41 +1,11 @@
 import { Award, Dices, Hand } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
-import { UserAvatar } from '../app/common'
 import { levelOf, pointsOf, useMe, useStore } from '../core/store'
-import type { Community, ID, Task } from '../core/types'
-import { dueLabel } from '../core/util'
-import { CBadge, Empty } from '../shared/ui'
+import type { ID, Task } from '../core/types'
+import { Empty } from '../shared/ui'
 import { Wheel, type WheelControl } from '../shared/Wheel'
-import { STATUSES, TaskModal } from './Tasks'
+import { TaskFace, TaskModal } from './Tasks'
 
-function TaskFace({ t, communities }: { t: Task; communities: Community[] }) {
-  const c = communities.find((x) => x.id === t.communityId)
-  const dom = c?.domains.find((x) => x.id === t.domainId)
-  const due = dueLabel(t.due)
-  const st = STATUSES.find((x) => x.key === t.status)!
-  const done = t.checklist.filter((x) => x.done).length
-  return (
-    <>
-      <div className="wc-top">
-        {c && <CBadge c={c} size={26} />}
-        <span className="clip faint">{c?.name}</span>
-        <span className="tag pts"><Award size={12} />{t.points}</span>
-      </div>
-      <div className="wc-title">{t.title}</div>
-      <div className="row wrap" style={{ gap: 6 }}>
-        <span className="tag" style={{ color: st.color }}>{st.label}</span>
-        {dom && <span className="tag" style={{ color: dom.color }}>{dom.name}</span>}
-        {due && t.status !== 'done' && <span className={'tag ' + due.tone}>{due.text}</span>}
-      </div>
-      <div className="wc-foot">
-        {t.checklist.length > 0
-          ? <div className="progress grow"><i style={{ width: `${(done / t.checklist.length) * 100}%` }} /></div>
-          : <div className="grow" />}
-        <div className="avstack">{t.assigneeIds.slice(0, 3).map((a) => <UserAvatar key={a} id={a} size={22} />)}</div>
-      </div>
-    </>
-  )
-}
 
 type Filter = 'open' | 'review' | 'done'
 const FILTERS: { key: Filter; label: string }[] = [

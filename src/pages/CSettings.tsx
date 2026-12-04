@@ -1,4 +1,4 @@
-import { BadgeCheck, Hash, Layers, Lock, Plus, RefreshCw, Trash2, Volume2 } from 'lucide-react'
+import { BadgeCheck, Hash, ImagePlus, Layers, Lock, Palette, Plus, RefreshCw, Trash2, Volume2 } from 'lucide-react'
 import { VerifyBadge } from '../app/common'
 import { useState } from 'react'
 import { PERMS } from '../core/perms'
@@ -6,6 +6,8 @@ import { can, isHead, useCommunity, useStore } from '../core/store'
 import type { ChannelKind, ID, JoinPolicy } from '../core/types'
 import { Confirm, Switch, toast } from '../shared/ui'
 import { Select } from '../shared/Select'
+import { CBadge } from '../shared/ui'
+import { shrinkImage, WALL_PRESETS, wallpaperCss } from '../shared/wallpaper'
 
 const COLORS = ['#4f8cff', '#ff7a59', '#a78bfa', '#22c55e', '#f5b544', '#14b8a6', '#f472b6', '#ef4444']
 
@@ -37,6 +39,48 @@ export function CSettings() {
       <div className="page-head">
         <div><h1>Functions</h1></div>
       </div>
+
+      <section className="card glass" id="look-card">
+        <div className="card-head"><h3 className="row"><Palette size={18} /> Look</h3>{!canEdit && <span className="faint"><Lock size={12} /> View only</span>}</div>
+        <div className="look-grid">
+          <div className="stack" style={{ gap: 10 }}>
+            <span className="section-title">Club picture</span>
+            <div className="row" style={{ gap: 14 }}>
+              <CBadge c={c} size={72} />
+              <div className="stack" style={{ gap: 8 }}>
+                <label className={'btn sm' + (canEdit ? '' : ' disabled')} aria-disabled={!canEdit}>
+                  <ImagePlus size={15} /> {c.avatar ? 'Change picture' : 'Upload picture'}
+                  <input type="file" accept="image/*" hidden id="club-dp" disabled={!canEdit} onChange={async (e) => {
+                    const f = e.target.files?.[0]; e.target.value = ''
+                    if (!f) return
+                    try { s.updateCommunity(c.id, { avatar: await shrinkImage(f, 256, true) }); toast('Club picture updated') } catch (err) { toast((err as Error).message, 'bad') }
+                  }} />
+                </label>
+                {c.avatar && canEdit && <button className="btn sm ghost" onClick={() => { s.updateCommunity(c.id, { avatar: null }); toast('Picture removed') }}><Trash2 size={14} /> Remove</button>}
+              </div>
+            </div>
+            <span className="faint">Shows in the sidebar, Discover and everywhere the club appears. Square images look best.</span>
+          </div>
+          <div className="stack" style={{ gap: 10 }}>
+            <span className="section-title">Wallpaper</span>
+            <div className="wall-picks" role="radiogroup" aria-label="Wallpaper">
+              <button role="radio" aria-checked={!c.wallpaper} disabled={!canEdit} className={'wall-pick' + (!c.wallpaper ? ' on' : '')} style={{ background: wallpaperCss(null, c.color) }} onClick={() => s.updateCommunity(c.id, { wallpaper: null })}><span>None</span></button>
+              {WALL_PRESETS.map((p) => (
+                <button key={p.id} role="radio" aria-checked={c.wallpaper === 'p:' + p.id} disabled={!canEdit} className={'wall-pick' + (c.wallpaper === 'p:' + p.id ? ' on' : '')} style={{ background: p.css }} onClick={() => s.updateCommunity(c.id, { wallpaper: 'p:' + p.id })}><span>{p.label}</span></button>
+              ))}
+              <label className={'wall-pick upload' + (c.wallpaper?.startsWith('data:') ? ' on' : '')} style={c.wallpaper?.startsWith('data:') ? { background: wallpaperCss(c.wallpaper, c.color) } : undefined} aria-disabled={!canEdit}>
+                <ImagePlus size={18} /><span>Your image</span>
+                <input type="file" accept="image/*" hidden id="club-wall" disabled={!canEdit} onChange={async (e) => {
+                  const f = e.target.files?.[0]; e.target.value = ''
+                  if (!f) return
+                  try { s.updateCommunity(c.id, { wallpaper: await shrinkImage(f, 1600) }); toast('Wallpaper set') } catch (err) { toast((err as Error).message, 'bad') }
+                }} />
+              </label>
+            </div>
+            <span className="faint">Fills the background whenever you are inside this club, and the banner on its overview.</span>
+          </div>
+        </div>
+      </section>
 
       <div className="cards" style={{ ['--cols' as string]: 2 }}>
         <section className="card glass" id="verify-card">

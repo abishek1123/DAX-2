@@ -1,10 +1,11 @@
-import { Award as AwardIcon, Check, FileUp, Lock, MessageCircle, Paperclip, Plus, RotateCcw, Send, Trash2, X } from 'lucide-react'
+import { Award as AwardIcon, Check, CheckSquare, Columns3, Disc3, Pencil, FileUp, Lock, MessageCircle, Paperclip, Plus, RotateCcw, Send, Trash2, X } from 'lucide-react'
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { DomainBar, Name, UserAvatar } from '../app/common'
 import { can, canReview, defaultPoints, useCommunity, useStore } from '../core/store'
-import type { FileRef, ID, Priority, Task, TaskStatus } from '../core/types'
+import type { Community, FileRef, ID, Priority, Task, TaskStatus } from '../core/types'
 import { dueLabel, fmtSize, timeAgo } from '../core/util'
-import { CBadge, Confirm, Modal, toast } from '../shared/ui'
+import { CBadge, Confirm, Empty, Modal, toast } from '../shared/ui'
+import { Wheel } from '../shared/Wheel'
 import { Select } from '../shared/Select'
 
 export const STATUSES: { key: TaskStatus; label: string; color: string }[] = [
@@ -42,9 +43,40 @@ export function FileChip({ f, onRemove }: { f: FileRef; onRemove?: () => void })
   )
 }
 
+/** Big card face used on the task wheels. */
+export function TaskFace({ t, communities, inClub }: { t: Task; communities: Community[]; inClub?: boolean }) {
+  const c = communities.find((x) => x.id === t.communityId)
+  const dom = c?.domains.find((x) => x.id === t.domainId)
+  const due = dueLabel(t.due)
+  const st = STATUSES.find((x) => x.key === t.status)!
+  const done = t.checklist.filter((x) => x.done).length
+  return (
+    <>
+      <div className="wc-top">
+        {inClub ? <><span className="dot" style={{ background: dom?.color ?? 'var(--ink-3)', width: 10, height: 10 }} /><span className="clip faint">{dom?.name ?? 'Whole club'}</span></>
+          : <>{c && <CBadge c={c} size={26} />}<span className="clip faint">{c?.name}</span></>}
+        <span className="tag pts"><AwardIcon size={12} />{t.points}</span>
+      </div>
+      <div className="wc-title">{t.title}</div>
+      <div className="row wrap" style={{ gap: 6 }}>
+        <span className="tag" style={{ color: st.color }}>{st.label}</span>
+        {dom && !inClub && <span className="tag" style={{ color: dom.color }}>{dom.name}</span>}
+        {due && t.status !== 'done' && <span className={'tag ' + due.tone}>{due.text}</span>}
+      </div>
+      <div className="wc-foot">
+        {t.checklist.length > 0
+          ? <div className="progress grow"><i style={{ width: `${(done / t.checklist.length) * 100}%` }} /></div>
+          : <div className="grow" />}
+        <div className="avstack">{t.assigneeIds.slice(0, 3).map((a) => <UserAvatar key={a} id={a} size={22} />)}</div>
+      </div>
+    </>
+  )
+}
+
 export function TaskCard({ t, onOpen, draggable, showCommunity }: { t: Task; onOpen: () => void; draggable?: boolean; showCommunity?: boolean }) {
   const d = dueLabel(t.due)
   const c = useStore((s) => s.communities.find((x) => x.id === t.communityId))
+  const filtered = useStore((s) => !!s.domainId)
   const domain = c?.domains.find((x) => x.id === t.domainId)
   const done = t.checklist.filter((x) => x.done).length
   const pending = t.submissions.some((x) => x.status === 'pending')
@@ -56,29 +88,30 @@ export function TaskCard({ t, onOpen, draggable, showCommunity }: { t: Task; onO
       draggable={draggable}
       onDragStart={(e) => { e.dataTransfer.setData('text/task', t.id); e.dataTransfer.effectAllowed = 'move'; setDragging(true) }}
       onDragEnd={() => setDragging(false)}
-      style={{ cursor: draggable ? 'grab' : 'pointer' }}
+      style={{ ['--dc' as string]: domain?.color ?? 'transparent' }}
+      title={domain ? `${domain.name}${t.labels.length ? ' · ' + t.labels.join(', ') : ''}` : t.labels.join(', ') || undefined}
     >
-      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-        <span className={'prio ' + t.priority} title={t.priority + ' priority'} />
-        {showCommunity && c && <span className="tag"><CBadge c={c} size={14} /> {c.name}</span>}
-        {domain && <span className="tag" style={{ color: domain.color }}><span className="dot" style={{ background: domain.color, width: 6, height: 6 }} />{domain.name}</span>}
-        {t.labels.map((l) => <span key={l} className="tag">{l}</span>)}
-        <span className="tag pts" style={{ marginLeft: 'auto' }}><AwardIcon size={12} />{t.points}</span>
-      </div>
-      <div className="task-title">{t.title}</div>
-      {t.checklist.length > 0 && (
-        <div className="row" style={{ gap: 8 }}>
-          <div className="progress grow"><i style={{ width: `${(done / t.checklist.length) * 100}%` }} /></div>
-          <span className="faint">{done}/{t.checklist.length}</span>
+      {(showCommunity || (domain && !filtered)) && (
+        <div className="task-kicker clip">
+          {showCommunity && c ? <><CBadge c={c} size={14} /> {c.name}{domain ? ' · ' + domain.name : ''}</> : domain?.name}
         </div>
       )}
-      <div className="spread">
-        <div className="avstack">{t.assigneeIds.slice(0, 3).map((a) => <UserAvatar key={a} id={a} size={24} />)}</div>
-        <div className="row" style={{ gap: 6 }}>
-          {pending && <span className="tag warn"><FileUp size={12} /> To review</span>}
-          {t.comments.length > 0 && <span className="faint row" style={{ gap: 3 }}><MessageCircle size={13} />{t.comments.length}</span>}
-          {d && t.status !== 'done' && <span className={'tag ' + d.tone}>{d.text}</span>}
+      <div className="task-top">
+        <div className="task-title">{t.title}</div>
+        <span className="tag pts"><AwardIcon size={12} />{t.points}</span>
+      </div>
+      {t.checklist.length > 0 && t.status !== 'done' && (
+        <div className="row" style={{ gap: 8 }}>
+          <div className="progress grow"><i style={{ width: `${(done / t.checklist.length) * 100}%` }} /></div>
+          <span className="faint" style={{ fontSize: 12 }}>{done}/{t.checklist.length}</span>
         </div>
+      )}
+      <div className="task-meta">
+        <div className="avstack">{t.assigneeIds.slice(0, 3).map((a) => <UserAvatar key={a} id={a} size={24} />)}</div>
+        <span className="grow" />
+        {pending && <span className="task-ico warn" title="Submission to review"><FileUp size={14} /></span>}
+        {t.comments.length > 0 && <span className="task-ico" title={`${t.comments.length} comments`}><MessageCircle size={14} />{t.comments.length}</span>}
+        {d && t.status !== 'done' ? <span className={'task-due ' + d.tone}><span className={'prio ' + t.priority} />{d.text}</span> : <span className={'prio ' + t.priority} title={t.priority + ' priority'} />}
       </div>
     </button>
   )
@@ -153,6 +186,7 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
   const [comment, setComment] = useState('')
   const [item, setItem] = useState('')
   const [confirm, setConfirm] = useState(false)
+  const [editing, setEditing] = useState(false)
   if (!t) return null
   const editable = canEditTask(s, t)
   const canAssign = can(s, t.communityId, s.meId, 'assign_tasks')
@@ -164,12 +198,51 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
   const awarded = s.awards.filter((a) => a.taskId === t.id)
   const upd = (patch: Parameters<typeof s.updateTask>[1]) => { const r = s.updateTask(t.id, patch); if (!r.ok) toast(r.error, 'bad') }
 
+  const st = STATUSES.find((x) => x.key === t.status)!
+  const due = dueLabel(t.due)
+  const dom = c?.domains.find((d) => d.id === t.domainId)
+
   return (
-    <Modal wide title={editable ? 'Task' : <span className="row"><Lock size={16} /> Task (view only)</span>} onClose={onClose}
-      footer={<>
+    <Modal wide title={editing ? 'Edit task' : editable ? 'Task' : <span className="row"><Lock size={16} /> Task</span>} onClose={onClose}
+      footer={editing ? <>
         {canDelete && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => setConfirm(true)}><Trash2 size={16} /> Delete</button>}
-        <button className="btn primary" onClick={onClose}>Done</button>
+        <button className="btn primary" id="task-edit-done" onClick={() => setEditing(false)}><Check size={16} /> Done editing</button>
+      </> : <>
+        {(editable || canAssign) && <button className="btn" id="task-edit" style={{ marginRight: 'auto' }} onClick={() => setEditing(true)}><Pencil size={15} /> Edit</button>}
+        <button className="btn primary" onClick={onClose}>Close</button>
       </>}>
+      {!editing ? (
+        <div className="task-view">
+          <div className="tv-head">
+            <h2 className="tv-title">{t.title}</h2>
+            <div className="faint">{c?.name}{dom ? ` · ${dom.name}` : ''} · set by <Name id={t.createdBy} cid={t.communityId} showReal={false} /> {timeAgo(t.createdAt)}</div>
+          </div>
+          <div className="tv-facts">
+            <div className="tv-fact"><span>Status</span><strong style={{ color: st.color }}>{st.label}</strong></div>
+            <div className="tv-fact"><span>Deadline</span><strong className={due && t.status !== 'done' ? 'tone-' + due.tone : ''}>{t.due ? new Date(t.due + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : 'No deadline'}</strong>{due && t.status !== 'done' && <em className={'tone-' + due.tone}>{due.text}</em>}</div>
+            <div className="tv-fact"><span>Reward</span><strong><AwardIcon size={15} /> {t.points} pts</strong></div>
+            <div className="tv-fact"><span>Assigned to</span>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                {t.assigneeIds.map((a) => <span key={a} className="row" style={{ gap: 5 }}><UserAvatar id={a} size={22} /><Name id={a} cid={t.communityId} showReal={false} /></span>)}
+                {t.assigneeIds.length === 0 && <strong className="faint">Nobody yet</strong>}
+              </div>
+            </div>
+          </div>
+          {awarded.length > 0 && <div className="okmsg row"><AwardIcon size={16} /> {awarded[0]!.points} points given to {awarded.length === 1 ? 'the assignee' : `${awarded.length} people`}</div>}
+          {t.description && <p className="tv-desc">{t.description}</p>}
+          {t.checklist.length > 0 && (
+            <div className="field">
+              <span>Steps · {t.checklist.filter((i) => i.done).length}/{t.checklist.length}</span>
+              {t.checklist.map((i) => (
+                <label key={i.id} className="row" style={{ gap: 8 }}>
+                  <input type="checkbox" checked={i.done} disabled={!editable} onChange={() => s.toggleChecklistItem(t.id, i.id)} style={{ width: 18, height: 18, accentColor: 'var(--accent)' }} />
+                  <span style={{ textDecoration: i.done ? 'line-through' : 'none', color: i.done ? 'var(--ink-3)' : undefined }}>{i.text}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : <>
       <input className="input" style={{ fontSize: 18, fontWeight: 700 }} value={t.title} disabled={!editable} aria-label="Task title"
         onChange={(e) => upd({ title: e.target.value })} onBlur={(e) => !e.target.value.trim() && upd({ title: 'Untitled task' })} />
       <div className="faint">In {c?.name} · set by <Name id={t.createdBy} cid={t.communityId} showReal={false} /> {timeAgo(t.createdAt)}</div>
@@ -219,8 +292,6 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
           {t.assigneeIds.length === 0 && !canAssign && <span className="faint">Nobody yet</span>}
         </div>
       </div>
-      {assignee && t.status !== 'done' && <SubmitBox t={t} />}
-      <Submissions t={t} />
       <div className="field">
         <span>Checklist</span>
         {t.checklist.map((i) => (
@@ -236,7 +307,10 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
           </form>
         )}
       </div>
-      <div className="field">
+      </>}
+      {!editing && assignee && t.status !== 'done' && <SubmitBox t={t} />}
+      {!editing && <Submissions t={t} />}
+      {!editing && <div className="field">
         <span>Comments</span>
         {t.comments.map((cm) => (
           <div key={cm.id} className="comment">
@@ -248,7 +322,7 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
           <input className="input sm grow" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Write a comment" aria-label="Write a task comment" />
           <button className="icon-btn" type="submit" disabled={!comment.trim()} aria-label="Send comment"><Send size={17} /></button>
         </form>
-      </div>
+      </div>}
       {confirm && <Confirm title="Delete this task?" body={`"${t.title}" will be removed for everyone.`} action="Delete" danger onYes={() => { s.deleteTask(t.id); onClose(); toast('Task deleted') }} onClose={() => setConfirm(false)} />}
     </Modal>
   )
@@ -321,9 +395,21 @@ export function CTasks() {
   const [open, setOpen] = useState<ID | null>(null)
   const [creating, setCreating] = useState<TaskStatus | null>(null)
   const [over, setOver] = useState<TaskStatus | null>(null)
+  const [mode, setMode] = useState<'wheel' | 'board'>('wheel')
+  const [wf, setWf] = useState<'open' | 'review' | 'done'>('open')
+  const communities = useStore((s) => s.communities)
   const domainId = useStore((s) => s.domainId)
   const list = useMemo(() => tasks.filter((t) => t.communityId === c?.id && (!domainId || t.domainId === domainId) && (filter === 'all' || t.assigneeIds.includes(meId))), [tasks, c?.id, filter, meId, domainId])
+  const wheelList = useMemo(() => {
+    const byDue = (a: Task, b: Task) => (a.due ?? '9999').localeCompare(b.due ?? '9999')
+    return {
+      open: list.filter((t) => t.status === 'todo' || t.status === 'doing').sort(byDue),
+      review: list.filter((t) => t.status === 'review').sort(byDue),
+      done: list.filter((t) => t.status === 'done').sort(byDue),
+    }
+  }, [list])
   if (!c) return null
+  const wl = wheelList[wf]
 
   const drop = (status: TaskStatus) => (e: DragEvent) => {
     e.preventDefault()
@@ -345,6 +431,10 @@ export function CTasks() {
           <p>{list.filter((t) => t.status !== 'done').length} open</p>
         </div>
         <div className="row wrap">
+          <div className="seg view-seg glass" role="group" aria-label="View">
+            <button className={mode === 'wheel' ? 'on' : ''} aria-pressed={mode === 'wheel'} onClick={() => setMode('wheel')} id="view-wheel"><Disc3 size={15} /> Wheel</button>
+            <button className={mode === 'board' ? 'on' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')} id="view-board"><Columns3 size={15} /> Board</button>
+          </div>
           <div className="chips">
             <button className={'chip' + (filter === 'all' ? ' on' : '')} onClick={() => setFilter('all')}>Everyone</button>
             <button className={'chip' + (filter === 'mine' ? ' on' : '')} onClick={() => setFilter('mine')}>Assigned to me</button>
@@ -353,6 +443,21 @@ export function CTasks() {
         </div>
       </div>
       <DomainBar />
+      {mode === 'wheel' ? (
+        <>
+          <div className="tabs glass" role="tablist" style={{ display: 'inline-flex', justifySelf: 'start' }}>
+            {([['open', 'To do'], ['review', 'In review'], ['done', 'Done']] as const).map(([k, l]) => (
+              <button key={k} role="tab" aria-selected={wf === k} className={'tab' + (wf === k ? ' on' : '')} onClick={() => setWf(k)}>{l} <span className="n">{wheelList[k].length}</span></button>
+            ))}
+          </div>
+          {wl.length === 0 ? <div className="glass"><Empty icon={<CheckSquare size={28} />} title="No tasks here" /></div> : (
+            <Wheel key={wf + wl.length + (domainId ?? '') + filter} id="club-task-wheel" label="Club tasks" count={wl.length}
+              onIndex={() => {}} onOpen={(i) => setOpen(wl[i]!.id)}
+              cardStyle={(i) => ({ ['--cc' as string]: c.domains.find((d) => d.id === wl[i]!.domainId)?.color ?? c.color })}
+              render={(i) => <TaskFace t={wl[i]!} communities={communities} inClub />} />
+          )}
+        </>
+      ) : (
       <div className="board">
         {STATUSES.map((st) => {
           const col = list.filter((t) => t.status === st.key)
@@ -367,6 +472,7 @@ export function CTasks() {
           )
         })}
       </div>
+      )}
       {open && <TaskModal taskId={open} onClose={() => setOpen(null)} />}
       {creating && <NewTaskModal communityId={c.id} status={creating} onClose={() => setCreating(null)} />}
     </div>

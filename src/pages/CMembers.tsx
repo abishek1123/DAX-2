@@ -43,13 +43,18 @@ export function CMembers() {
   const [q, setQ] = useState('')
   const [view, setView] = useState<ID | null>(null)
   const [removing, setRemoving] = useState<ID | null>(null)
+  const [group, setGroup] = useState<ID | 'all'>('all')
+  const [sort, setSort] = useState<'group' | 'name' | 'new'>('group')
+  const all = useMemo(() => (c ? s.memberships.filter((m) => m.communityId === c.id) : []), [c, s.memberships])
   const members = useMemo(() => {
     if (!c) return []
     const t = q.trim().toLowerCase()
-    return s.memberships.filter((m) => m.communityId === c.id)
+    const rank = (id: ID) => c.roles.find((r) => r.id === id)?.rank ?? 9
+    return all
+      .filter((m) => group === 'all' || m.roleId === group)
       .filter((m) => !t || m.alias.toLowerCase().includes(t) || s.users.find((u) => u.id === m.userId)?.nickname.toLowerCase().includes(t))
-      .sort((a, b) => (c.roles.find((r) => r.id === a.roleId)?.rank ?? 9) - (c.roles.find((r) => r.id === b.roleId)?.rank ?? 9) || a.alias.localeCompare(b.alias))
-  }, [c, s.memberships, s.users, q])
+      .sort((a, b) => sort === 'new' ? b.joinedAt - a.joinedAt : sort === 'name' ? a.alias.localeCompare(b.alias) : rank(a.roleId) - rank(b.roleId) || a.alias.localeCompare(b.alias))
+  }, [c, all, s.users, q, group, sort])
   if (!c) return null
   const requests = s.joinRequests.filter((r) => r.communityId === c.id)
   const canApprove = can(s, c.id, meId, 'approve_members')
@@ -83,16 +88,37 @@ export function CMembers() {
         </section>
       )}
 
+      <div className="row wrap" style={{ gap: 10 }}>
+        <div className="chips" role="group" aria-label="Filter by group" id="member-groups">
+          <button className={'chip' + (group === 'all' ? ' on' : '')} onClick={() => setGroup('all')}>Everyone <span className="n">{all.length}</span></button>
+          {c.roles.map((r) => {
+            const n = all.filter((m) => m.roleId === r.id).length
+            return <button key={r.id} className={'chip' + (group === r.id ? ' on' : '')} aria-pressed={group === r.id} onClick={() => setGroup(r.id)}><span className="dot" style={{ background: r.color }} />{r.name} <span className="n">{n}</span></button>
+          })}
+        </div>
+        <span className="grow" />
+        <label className="row" style={{ gap: 8 }}><span className="faint">Sort</span>
+          <Select className="input sm" style={{ width: 'auto' }} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort members" id="member-sort">
+            <option value="group">By group</option>
+            <option value="name">Name A to Z</option>
+            <option value="new">Newest first</option>
+          </Select>
+        </label>
+      </div>
+
       <section className="card glass" style={{ padding: 8 }}>
         <table className="mtable">
           <thead><tr><th>Member</th><th>Role</th><th className="hide-sm">Joined</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
           <tbody>
-            {members.map((m) => {
+            {members.length === 0 && <tr><td colSpan={4} className="faint" style={{ textAlign: 'center', padding: 18 }}>Nobody here.</td></tr>}
+            {members.flatMap((m, i) => {
               const role = c.roles.find((r) => r.id === m.roleId)
+              const heading = sort === 'group' && group === 'all' && (i === 0 || members[i - 1]!.roleId !== m.roleId)
+                ? <tr key={'g' + m.roleId} className="group-row"><td colSpan={4}><span className="dot" style={{ background: role?.color }} /><span>{role?.name}</span><span className="faint">{all.filter((x) => x.roleId === m.roleId).length}</span></td></tr> : null
               const theirRank = role?.rank ?? 99
               const roleEditable = canRoles && m.userId !== meId && (myRank === 0 || theirRank > myRank)
               const removable = canRemove && m.userId !== meId && theirRank > myRank
-              return (
+              return [heading, (
                 <tr key={m.userId}>
                   <td>
                     <button className="row" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', color: 'var(--ink)' }} onClick={() => setView(m.userId)}>
@@ -118,7 +144,7 @@ export function CMembers() {
                     {removable && <button className="btn sm danger" onClick={() => setRemoving(m.userId)}><UserMinus size={14} /> Remove</button>}
                   </td>
                 </tr>
-              )
+              )]
             })}
           </tbody>
         </table>

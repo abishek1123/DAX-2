@@ -1,5 +1,7 @@
-import { Layers, Menu, Plus } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Layers, Menu, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePrefs } from '../core/prefs'
+import { wallpaperCss } from '../shared/wallpaper'
 import { useStore } from '../core/store'
 import type { View } from '../core/types'
 import { CAbout } from '../pages/CAbout'
@@ -71,11 +73,18 @@ export function Shell() {
   const pickDomain = (cidX: string, d: string | null) => {
     if (cid !== cidX) go('c:about', cidX)
     setDomain(d)
-    if (!['c:about', 'c:tasks', 'c:chat', 'c:docs'].includes(useStore.getState().view)) go('c:about')
+    go('c:about')
     setOpen(false)
   }
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
+  const collapsed = usePrefs((p) => p.sideCollapsed)
+  const toggleSide = usePrefs((p) => p.toggleSide)
+  const [tip, setTip] = useState<{ text: string; top: number; left: number } | null>(null)
+  const navRef = useRef<HTMLElement>(null)
+  useEffect(() => { if (!collapsed) setTip(null) }, [collapsed])
+  const here$ = view.startsWith('c:') ? communities.find((c) => c.id === cid) : undefined
+  const wall = here$?.wallpaper ? wallpaperCss(here$.wallpaper, here$.color) : null
   useEffect(() => {
     const open = () => setCreating(true)
     window.addEventListener('dax:create', open)
@@ -85,9 +94,13 @@ export function Shell() {
   const nav = (v: View, c?: string | null) => { go(v, c); setOpen(false) }
 
   return (
-    <div className="app shell-b">
+    <div className={'app shell-b' + (collapsed ? ' collapsed' : '')}>
+      {wall && <div key={here$!.id + here$!.wallpaper!.slice(0, 40)} className="wall-img" style={{ background: wall }} aria-hidden />}
       <header className="topbar glass">
         <button className="icon-btn menu-toggle-b" onClick={() => setOpen(!open)} aria-label="Open menu" aria-expanded={open}><Menu size={20} /></button>
+        <button className="icon-btn side-toggle" id="side-toggle" onClick={toggleSide} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed}>
+          {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+        </button>
         <div className="logo hide-sm" style={{ marginRight: 8 }}><b>d</b>dax</div>
         <CommunityTitle />
         <div className="grow" />
@@ -98,29 +111,37 @@ export function Shell() {
         <ProfileMenu />
       </header>
       <div className={'side-scrim' + (open ? ' open' : '')} onClick={() => setOpen(false)} />
-      <nav className={'sidebar glass' + (open ? ' open' : '')} aria-label="Main">
+      <nav ref={navRef} className={'sidebar glass' + (open ? ' open' : '')} aria-label="Main"
+        onMouseOver={(e) => {
+          if (!collapsed) return
+          const el = (e.target as HTMLElement).closest<HTMLElement>('[data-tip]')
+          if (!el || !navRef.current?.contains(el)) { setTip(null); return }
+          const r = el.getBoundingClientRect()
+          setTip({ text: el.dataset.tip!, top: r.top + r.height / 2, left: r.right + 10 })
+        }}
+        onMouseLeave={() => setTip(null)}>
         <div className="scroll" style={{ flex: 1, minHeight: 0 }}>
           <div className="side-group">
             {GLOBAL_NAV.map((n) => (
-              <button key={n.view} className={'side-item' + (view === n.view ? ' on' : '')} onClick={() => nav(n.view, null)} aria-current={view === n.view ? 'page' : undefined}>
-                {n.icon}{n.label}
+              <button key={n.view} data-tip={n.label} className={'side-item' + (view === n.view ? ' on' : '')} onClick={() => nav(n.view, null)} aria-current={view === n.view ? 'page' : undefined}>
+                {n.icon}<span className="lbl">{n.label}</span>
                 {n.view === 'friends' && friendReqs > 0 && <span className="n" style={{ color: 'var(--bad)' }}>{friendReqs}</span>}
               </button>
             ))}
             {isAdmin && (
-              <button className={'side-item' + (view === 'review' ? ' on' : '')} onClick={() => nav('review', null)} id="nav-review">
-                {ADMIN_NAV.icon}{ADMIN_NAV.label}{pendingReviews > 0 && <span className="n" style={{ color: 'var(--warn)' }}>{pendingReviews}</span>}
+              <button data-tip={ADMIN_NAV.label} className={'side-item' + (view === 'review' ? ' on' : '')} onClick={() => nav('review', null)} id="nav-review">
+                {ADMIN_NAV.icon}<span className="lbl">{ADMIN_NAV.label}</span>{pendingReviews > 0 && <span className="n" style={{ color: 'var(--warn)' }}>{pendingReviews}</span>}
               </button>
             )}
           </div>
-          <div className="side-head">Communities <button className="icon-btn sm" onClick={() => setCreating(true)} aria-label="Start a community"><Plus size={16} /></button></div>
+          <div className="side-head"><span className="lbl">Communities</span><button className="icon-btn sm" onClick={() => setCreating(true)} aria-label="Start a community"><Plus size={16} /></button></div>
           <div className="side-group">
             {mine.map((c) => {
               const here = cid === c.id && view.startsWith('c:')
               return (
                 <div key={c.id}>
-                  <button className={'side-item side-comm' + (here && view === 'c:about' && !domainId ? ' on' : '')} onClick={() => { nav('c:about', c.id); setDomain(null) }} aria-expanded={here}>
-                    <CBadge c={c} size={28} /><span className="clip" style={{ fontWeight: here ? 700 : 500 }}>{c.name}</span><VerifyBadge c={c} compact />
+                  <button data-tip={c.name} className={'side-item side-comm' + (here && view === 'c:about' && !domainId ? ' on' : '')} onClick={() => { nav('c:about', c.id); setDomain(null) }} aria-expanded={here}>
+                    <CBadge c={c} size={28} /><span className="clip lbl" style={{ fontWeight: here ? 700 : 500 }}>{c.name}</span><span className="lbl"><VerifyBadge c={c} compact /></span>
                   </button>
                   {here && c.domains.length > 0 && (
                     <div className="domain-block" role="group" aria-label="Domains">
@@ -139,22 +160,23 @@ export function Shell() {
                     </div>
                   )}
                   {here && COMMUNITY_NAV.filter((n) => n.view !== 'c:about').map((n) => (
-                    <button key={n.view} className={'side-item sub' + (view === n.view ? ' on' : '')} onClick={() => nav(n.view)} aria-current={view === n.view ? 'page' : undefined}>
-                      {n.icon}{n.label}
+                    <button key={n.view} data-tip={n.label} className={'side-item sub' + (view === n.view ? ' on' : '')} onClick={() => nav(n.view)} aria-current={view === n.view ? 'page' : undefined}>
+                      {n.icon}<span className="lbl">{n.label}</span>
                     </button>
                   ))}
                 </div>
               )
             })}
-            {mine.length === 0 && <div className="faint" style={{ padding: '4px 10px' }}>Nothing joined yet.</div>}
-            {myPending > 0 && <div className="faint" style={{ padding: '4px 10px' }}>{myPending} request{myPending > 1 ? 's' : ''} waiting for approval</div>}
+            {mine.length === 0 && <div className="faint lbl-block" style={{ padding: '4px 10px' }}>Nothing joined yet.</div>}
+            {myPending > 0 && <div className="faint lbl-block" style={{ padding: '4px 10px' }}>{myPending} request{myPending > 1 ? 's' : ''} waiting for approval</div>}
           </div>
         </div>
         <div className="side-foot">
-          <button className="side-item" onClick={() => setCreating(true)}><Plus size={18} /> Start a community</button>
+          <button className="side-item" data-tip="Start a community" onClick={() => setCreating(true)}><Plus size={18} /><span className="lbl">Start a community</span></button>
         </div>
       </nav>
       <Content />
+      {tip && collapsed && <div className="side-tip glass glass-strong" role="tooltip" style={{ top: tip.top, left: tip.left }}>{tip.text}</div>}
       {creating && <CreateCommunityModal onClose={() => setCreating(false)} />}
     </div>
   )

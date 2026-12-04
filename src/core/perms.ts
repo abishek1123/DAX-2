@@ -22,11 +22,12 @@ export function defaultRoles(kind: 'club' | 'hangout'): Role[] {
     { id: 'head', name: kind === 'club' ? 'Head' : 'Owner', color: '#f5b544', rank: 0, perms: [...ALL_PERMS], locked: true },
     {
       id: 'core',
-      name: kind === 'club' ? 'Core team' : 'Moderator',
+      name: kind === 'club' ? 'Senior core' : 'Moderator',
       color: '#6ea8ff',
       rank: 1,
       perms: ['assign_tasks', 'manage_tasks', 'approve_members', 'post_announcements', 'pin_posts', 'manage_docs', 'manage_events', 'start_calls'],
     },
-    { id: 'member', name: 'Member', color: '#9aa4b2', rank: 2, perms: ['start_calls'] },
+    ...(kind === 'club' ? [{ id: 'junior', name: 'Junior core', color: '#5ec9a8', rank: 2, perms: ['assign_tasks', 'manage_docs', 'manage_events', 'start_calls'] as Perm[] }] : []),
+    { id: 'member', name: 'Member', color: '#9aa4b2', rank: kind === 'club' ? 3 : 2, perms: ['start_calls'] },
   ]
 }

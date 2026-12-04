@@ -1,10 +1,11 @@
-import { BarChart3, Heart, Megaphone, MessageCircle, MoreHorizontal, Pin, Plus, Send, Trash2, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { BarChart3, Heart, ImagePlus, Megaphone, MessageCircle, MoreHorizontal, Pin, Plus, Send, Trash2, X } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { Name, UserAvatar } from '../app/common'
 import { can, useMe, useStore } from '../core/store'
 import type { ID, Post } from '../core/types'
 import { timeAgo } from '../core/util'
-import { CBadge, Confirm, Empty, toast, useClickOutside, useNow } from '../shared/ui'
+import { CBadge, Confirm, Empty, Modal, toast, useClickOutside, useNow } from '../shared/ui'
+import { shrinkImage } from '../shared/wallpaper'
 import { Select } from '../shared/Select'
 
 export function PostCard({ post, showCommunity }: { post: Post; showCommunity?: boolean }) {
@@ -17,6 +18,7 @@ export function PostCard({ post, showCommunity }: { post: Post; showCommunity?: 
   const [comment, setComment] = useState('')
   const [menu, setMenu] = useState(false)
   const [confirm, setConfirm] = useState(false)
+  const [big, setBig] = useState<string | null>(null)
   const menuRef = useClickOutside<HTMLDivElement>(menu, () => setMenu(false))
   const liked = post.likes.includes(meId)
   const canDelete = post.authorId === meId || canPin
@@ -51,7 +53,13 @@ export function PostCard({ post, showCommunity }: { post: Post; showCommunity?: 
           </div>
         )}
       </div>
-      <div className="post-text">{post.text}</div>
+      {post.text && <div className="post-text">{post.text}</div>}
+      {post.images && post.images.length > 0 && (
+        <div className={'post-imgs n' + Math.min(post.images.length, 4)}>
+          {post.images.map((src, i) => <button key={i} className="post-img" onClick={() => setBig(src)} aria-label={`Open image ${i + 1}`}><img src={src} alt="" /></button>)}
+        </div>
+      )}
+      {big && <Modal wide title="Image" onClose={() => setBig(null)}><img src={big} alt="" style={{ width: '100%', borderRadius: 12, maxHeight: '70vh', objectFit: 'contain' }} /></Modal>}
       {post.poll && (
         <div className="stack" style={{ gap: 6 }}>
           {post.poll.options.map((o) => {
@@ -95,7 +103,10 @@ export function PostCard({ post, showCommunity }: { post: Post; showCommunity?: 
   )
 }
 
-export function Composer({ communityIds }: { communityIds: ID[] }) {
+const MAX_IMGS = 4
+
+/** "Create a post" dialog: text, up to four images, optional poll or announcement. */
+export function ComposerModal({ communityIds, onClose }: { communityIds: ID[]; onClose: () => void }) {
   const me = useMe()
   const communities = useStore((s) => s.communities)
   const state = useStore()
@@ -103,24 +114,51 @@ export function Composer({ communityIds }: { communityIds: ID[] }) {
   const [cid, setCid] = useState<ID>(communityIds[0] ?? '')
   const [announce, setAnnounce] = useState(false)
   const [poll, setPoll] = useState<string[] | null>(null)
+  const [imgs, setImgs] = useState<string[]>([])
+  const fileRef = useRef<HTMLInputElement>(null)
   const target = communityIds.includes(cid) ? cid : communityIds[0]
   const canAnnounce = target ? can(state, target, state.meId, 'post_announcements') : false
   if (!me || !target) return null
+  const ready = !!text.trim() || imgs.length > 0
+  const addFiles = async (files: FileList | File[]) => {
+    const list = [...files].filter((f) => f.type.startsWith('image/'))
+    if (!list.length) return toast('Only images can be attached to posts', 'bad')
+    const room = MAX_IMGS - imgs.length
+    if (list.length > room) toast(`Up to ${MAX_IMGS} images per post`, 'bad')
+    const out: string[] = []
+    for (const f of list.slice(0, Math.max(0, room))) {
+      try { out.push(await shrinkImage(f, 1400)) } catch { toast(`Could not read ${f.name}`, 'bad') }
+    }
+    setImgs((x) => [...x, ...out].slice(0, MAX_IMGS))
+  }
   const submit = () => {
-    if (!text.trim()) return
+    if (!ready) return
     if (poll && poll.filter((p) => p.trim()).length < 2) return toast('A poll needs at least two options', 'bad')
-    state.addPost(target, text, announce && canAnnounce ? 'announcement' : 'post', poll ?? undefined)
-    setText(''); setPoll(null); setAnnounce(false)
+    state.addPost(target, text, announce && canAnnounce ? 'announcement' : 'post', poll ?? undefined, imgs)
     toast('Posted')
+    onClose()
   }
   return (
-    <div className="post glass">
-      <div className="row" style={{ alignItems: 'flex-start' }}>
+    <Modal title="Create a post" onClose={onClose}
+      footer={<>
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" onClick={submit} disabled={!ready} id="post-submit"><Send size={15} /> Post</button>
+      </>}>
+      <div className="row" style={{ alignItems: 'flex-start' }}
+        onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); addFiles(e.dataTransfer.files) }}>
         <UserAvatar id={me.id} size={40} />
-        <textarea id="post-text" className="textarea grow" style={{ minHeight: 70 }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Share an update with your community" maxLength={2000} />
+        <textarea id="post-text" className="textarea grow" style={{ minHeight: 110 }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Share an update with your community" maxLength={2000} autoFocus
+          onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); addFiles(f) } }} />
       </div>
+      {imgs.length > 0 && (
+        <div className="compose-imgs">
+          {imgs.map((src, i) => (
+            <div key={i} className="compose-img"><img src={src} alt="" /><button className="icon-btn sm" onClick={() => setImgs(imgs.filter((_, j) => j !== i))} aria-label={`Remove image ${i + 1}`}><X size={14} /></button></div>
+          ))}
+        </div>
+      )}
       {poll && (
-        <div className="stack" style={{ gap: 6, paddingLeft: 50 }}>
+        <div className="stack" style={{ gap: 6 }}>
           {poll.map((p, i) => (
             <div key={i} className="row">
               <input className="input sm grow" value={p} onChange={(e) => setPoll(poll.map((x, j) => (j === i ? e.target.value : x)))} placeholder={`Option ${i + 1}`} aria-label={`Poll option ${i + 1}`} />
@@ -130,19 +168,18 @@ export function Composer({ communityIds }: { communityIds: ID[] }) {
           {poll.length < 5 && <button className="btn sm ghost" style={{ justifySelf: 'start' }} onClick={() => setPoll([...poll, ''])}><Plus size={14} /> Add option</button>}
         </div>
       )}
-      <div className="spread" style={{ flexWrap: 'wrap' }}>
-        <div className="row wrap">
-          {communityIds.length > 1 && (
-            <Select className="input sm" style={{ width: 'auto', maxWidth: 220 }} value={target} onChange={(e) => setCid(e.target.value)} aria-label="Post to community">
-              {communityIds.map((id) => <option key={id} value={id}>{communities.find((c) => c.id === id)?.name}</option>)}
-            </Select>
-          )}
-          <button className={'btn sm' + (poll ? ' primary' : '')} onClick={() => setPoll(poll ? null : ['', ''])}><BarChart3 size={14} /> Poll</button>
-          {canAnnounce && <button className={'btn sm' + (announce ? ' primary' : '')} onClick={() => setAnnounce(!announce)} aria-pressed={announce}><Megaphone size={14} /> Announcement</button>}
-        </div>
-        <button className="btn primary sm" onClick={submit} disabled={!text.trim()} id="post-submit"><Send size={14} /> Post</button>
+      <div className="row wrap">
+        <button className="btn sm" onClick={() => fileRef.current?.click()} disabled={imgs.length >= MAX_IMGS} id="post-attach"><ImagePlus size={14} /> Images {imgs.length > 0 && `${imgs.length}/${MAX_IMGS}`}</button>
+        <input ref={fileRef} type="file" accept="image/*" multiple hidden id="post-files" onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
+        <button className={'btn sm' + (poll ? ' primary' : '')} onClick={() => setPoll(poll ? null : ['', ''])}><BarChart3 size={14} /> Poll</button>
+        {canAnnounce && <button className={'btn sm' + (announce ? ' primary' : '')} onClick={() => setAnnounce(!announce)} aria-pressed={announce}><Megaphone size={14} /> Announcement</button>}
+        {communityIds.length > 1 && (
+          <Select className="input sm" style={{ width: 'auto', maxWidth: 220 }} value={target} onChange={(e) => setCid(e.target.value)} aria-label="Post to community">
+            {communityIds.map((id) => <option key={id} value={id}>{communities.find((c) => c.id === id)?.name}</option>)}
+          </Select>
+        )}
       </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -156,16 +193,20 @@ export function Feed({ communityIds, showCommunity }: { communityIds: ID[]; show
       .filter((p) => set.has(p.communityId) && (filter === 'all' || p.kind === 'announcement'))
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at)
   }, [posts, communityIds, filter])
+  const [creating, setCreating] = useState(false)
   return (
     <div className="feed">
-      <Composer communityIds={communityIds} />
-      <div className="chips">
-        <button className={'chip' + (filter === 'all' ? ' on' : '')} onClick={() => setFilter('all')}>Everything</button>
-        <button className={'chip' + (filter === 'announcement' ? ' on' : '')} onClick={() => setFilter('announcement')}><Megaphone size={14} /> Announcements</button>
+      <div className="feed-bar">
+        <div className="chips">
+          <button className={'chip' + (filter === 'all' ? ' on' : '')} onClick={() => setFilter('all')}>Everything</button>
+          <button className={'chip' + (filter === 'announcement' ? ' on' : '')} onClick={() => setFilter('announcement')}><Megaphone size={14} /> Announcements</button>
+        </div>
       </div>
-      {list.length === 0 && <div className="glass"><Empty title="No posts yet" icon={<MessageCircle size={28} />}>Be the first to share something.</Empty></div>}
+      {list.length === 0 && <div className="glass"><Empty title="No posts yet" icon={<MessageCircle size={28} />}>Tap + to share the first one.</Empty></div>}
       {list.map((p) => <PostCard key={p.id} post={p} showCommunity={showCommunity} />)}
       {list.length > 0 && <div className="feed-end">That's everything. You're all caught up.</div>}
+      <button className="fab" id="new-post" onClick={() => setCreating(true)} aria-label="Create a post"><Plus size={26} /></button>
+      {creating && <ComposerModal communityIds={communityIds} onClose={() => setCreating(false)} />}
     </div>
   )
 }

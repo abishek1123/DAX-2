@@ -143,8 +143,8 @@ export function makeSeed(now = Date.now()): SeedState {
   const mem = (communityId: string, userId: string, roleId: string, alias: string, d = 90, domainIds: string[] = []): Membership => ({ communityId, userId, roleId, alias, domainIds, joinedAt: now - d * D })
   const memberships: Membership[] = [
     mem('robotics', 'aarav', 'head', 'Aarav (Head)', 400, ['outreach', 'elec']), mem('robotics', 'diya', 'core', 'Diya', 300, ['mech']), mem('robotics', 'kabir', 'core', 'Kabir', 250, ['fw']),
-    mem('robotics', 'rohan', 'member', 'Rohan', 90, ['elec', 'fw']), mem('robotics', 'farhan', 'member', 'Farhan', 40, ['outreach']), mem('robotics', 'nikhil', 'member', 'Nikhil', 20, ['mech']),
-    mem('photo', 'meera', 'head', 'Meera'), mem('photo', 'sara', 'core', 'Sara'), mem('photo', 'aarav', 'member', 'aarav.clicks'), mem('photo', 'tanvi', 'member', 'Tanvi'),
+    mem('robotics', 'rohan', 'junior', 'Rohan', 90, ['elec', 'fw']), mem('robotics', 'farhan', 'member', 'Farhan', 40, ['outreach']), mem('robotics', 'nikhil', 'member', 'Nikhil', 20, ['mech']),
+    mem('photo', 'meera', 'head', 'Meera'), mem('photo', 'sara', 'core', 'Sara'), mem('photo', 'aarav', 'member', 'aarav.clicks'), mem('photo', 'tanvi', 'junior', 'Tanvi'),
     mem('debate', 'ananya', 'head', 'Ananya'), mem('debate', 'priya', 'core', 'Priya'),
     mem('riff', 'ishita', 'head', 'Ishi'), mem('riff', 'vikram', 'core', 'Vik'),
     mem('arts', 'tanvi', 'head', 'Tanvi'), mem('arts', 'sara', 'member', 'Sara'), mem('arts', 'diya', 'member', 'Diya'),

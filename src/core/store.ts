@@ -4,7 +4,7 @@ import { immer } from 'zustand/middleware/immer'
 import { defaultRoles } from './perms'
 import { makeSeed, noVerification, type SeedState } from './seed'
 import type {
-  ChannelKind, ClubEvent, CommunityKind, Doc, FileRef, ID, JoinPolicy, Perm, Post, Priority, Screen, Task, TaskStatus, User, View,
+  ChannelKind, ClubEvent, Community, CommunityKind, Doc, FileRef, ID, JoinPolicy, Perm, Post, Priority, Screen, Task, TaskStatus, User, View,
 } from './types'
 import { emailOk, hashPass, inviteCode, nickOk, uid } from './util'
 
@@ -70,7 +70,7 @@ export interface Store extends SeedState, UIState {
   joinCommunity: (id: ID, note?: string) => 'joined' | 'requested' | 'already'
   joinByCode: (code: string) => { ok: boolean; message: string; id?: ID }
   leaveCommunity: (id: ID) => Result
-  updateCommunity: (id: ID, patch: Partial<{ name: string; tagline: string; description: string; color: string; joinPolicy: JoinPolicy; tags: string[] }>) => void
+  updateCommunity: (id: ID, patch: Partial<{ name: string; tagline: string; description: string; color: string; joinPolicy: JoinPolicy; tags: string[]; avatar: string | null; wallpaper: string | null }>) => void
   regenerateInvite: (id: ID) => void
   setAlias: (cid: ID, alias: string) => void
   approveRequest: (reqId: ID) => void
@@ -92,11 +92,11 @@ export interface Store extends SeedState, UIState {
   toggleChecklistItem: (taskId: ID, itemId: ID) => void
   addTaskComment: (taskId: ID, text: string) => void
   // chat
-  sendMessage: (channelId: ID, text: string) => void
+  sendMessage: (channelId: ID, text: string, extra?: { files?: FileRef[]; sticker?: string }) => void
   toggleReaction: (msgId: ID, emoji: string) => void
   deleteMessage: (msgId: ID) => void
   // posts
-  addPost: (cid: ID, text: string, kind: Post['kind'], poll?: string[]) => void
+  addPost: (cid: ID, text: string, kind: Post['kind'], poll?: string[], images?: string[]) => void
   toggleLike: (postId: ID) => void
   addComment: (postId: ID, text: string) => void
   togglePin: (postId: ID) => void
@@ -616,16 +616,33 @@ export const useStore = create<Store>()(
             if (t && text.trim()) t.comments.push({ id: uid('tc'), authorId: s.meId!, text: text.trim(), at: Date.now() })
           }),
 
-        sendMessage: (channelId, text) =>
+        sendMessage: (channelId, text, extra) =>
           set((s) => {
-            if (!text.trim()) return
+            const files = (extra?.files ?? []).slice(0, 6)
+            if (!text.trim() && !files.length && !extra?.sticker) return
+            const meId = s.meId!
+            let c: Community | undefined
             if (!channelId.startsWith('dm:')) {
-              const c = s.communities.find((x) => x.channels.some((ch) => ch.id === channelId))
+              c = s.communities.find((x) => x.channels.some((ch) => ch.id === channelId))
               const ch = c?.channels.find((x) => x.id === channelId)
-              if (!c || !membership(s, c.id, s.meId)) return
-              if (ch?.headsOnly && !can(s, c.id, s.meId, 'post_announcements')) return
+              if (!c || !membership(s, c.id, meId)) return
+              if (ch?.headsOnly && !can(s, c.id, meId, 'post_announcements')) return
             }
-            s.messages.push({ id: uid('m'), channelId, authorId: s.meId!, text: text.trim().slice(0, 2000), at: Date.now(), reactions: {} })
+            const body = text.trim().slice(0, 2000)
+            s.messages.push({ id: uid('m'), channelId, authorId: meId, text: body, at: Date.now(), reactions: {}, files: files.length ? files : undefined, sticker: extra?.sticker })
+            // @mentions: a person, a role, a domain, or everyone
+            if (c) {
+              const who = new Set<ID>()
+              const members = s.memberships.filter((m) => m.communityId === c!.id)
+              for (const [, kind, id] of body.matchAll(/<@(u|r|d|all):?([^>]*)>/g)) {
+                for (const m of members) {
+                  if (kind === 'all' || (kind === 'u' && m.userId === id) || (kind === 'r' && m.roleId === id) || (kind === 'd' && m.domainIds.includes(id!))) who.add(m.userId)
+                }
+              }
+              who.delete(meId)
+              const ch = c.channels.find((x) => x.id === channelId)
+              for (const u of who) notify(s, u, `${nm(s, meId, c.id)} mentioned you in #${ch?.name ?? 'chat'}`, { communityId: c.id, view: 'c:chat' })
+            }
           }),
         toggleReaction: (msgId, emoji) =>
           set((s) => {
@@ -641,17 +658,24 @@ export const useStore = create<Store>()(
             const m = s.messages.find((x) => x.id === msgId)
             if (!m) return
             const c = s.communities.find((x) => x.channels.some((ch) => ch.id === m.channelId))
-            if (m.authorId !== s.meId && !(c && can(s, c.id, s.meId, 'pin_posts'))) return
-            s.messages = s.messages.filter((x) => x.id !== msgId)
+            // only the sender can delete, and the message stays as "deleted"
+            if (m.authorId !== s.meId) return
+            void c
+            m.deleted = true
+            m.text = ''
+            m.files = undefined
+            m.sticker = undefined
+            m.reactions = {}
           }),
 
-        addPost: (cid, text, kind, poll) =>
+        addPost: (cid, text, kind, poll, images) =>
           set((s) => {
-            if (!text.trim() || !membership(s, cid, s.meId)) return
+            const imgs = (images ?? []).slice(0, 4)
+            if ((!text.trim() && !imgs.length) || !membership(s, cid, s.meId)) return
             if (kind === 'announcement' && !can(s, cid, s.meId, 'post_announcements')) kind = 'post'
             const opts = (poll ?? []).map((o) => o.trim()).filter(Boolean)
             s.posts.unshift({
-              id: uid('p'), communityId: cid, authorId: s.meId!, kind, text: text.trim(), at: Date.now(), likes: [], comments: [], pinned: false,
+              id: uid('p'), communityId: cid, authorId: s.meId!, kind, text: text.trim(), at: Date.now(), likes: [], comments: [], pinned: false, images: imgs.length ? imgs : undefined,
               poll: opts.length >= 2 ? { options: opts.map((t) => ({ id: uid('o'), text: t, votes: [] })) } : undefined,
             })
           }),
@@ -789,7 +813,7 @@ export const useStore = create<Store>()(
     }),
     {
       name: STORAGE_KEY,
-      version: 2,
+      version: 3,
       // older saved data lacks domains, points and verification, so start fresh from the sample data
       migrate: () => ({ ...makeSeed(), ...initialUI }) as unknown as Store,
       storage: createJSONStorage(() => safeStorage),

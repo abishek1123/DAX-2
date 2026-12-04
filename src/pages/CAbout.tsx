@@ -1,159 +1,170 @@
-import { ChevronRight, Copy, LogOut, UserPlus } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
-import { COMMUNITY_NAV, DomainBar, Name, UserAvatar, VerifyBadge } from '../app/common'
-import { can, levelOf, pointsOf, roleOf, useCommunity, useStore } from '../core/store'
-import type { View } from '../core/types'
-import { eventWhen } from '../core/util'
+import { Activity, CalendarDays, CheckSquare, Copy, Crown, Layers, LogOut, Trophy, UserPlus, Users } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { DomainBar, Name, UserAvatar, VerifyBadge } from '../app/common'
+import { can, levelOf, roleOf, useCommunity, useStore } from '../core/store'
+import type { ID } from '../core/types'
+import { dueLabel, eventWhen } from '../core/util'
 import { Confirm, toast } from '../shared/ui'
-import { Wheel } from '../shared/Wheel'
+import { wallpaperCss } from '../shared/wallpaper'
+import { STATUSES, TaskModal } from './Tasks'
 
-interface RingItem { view: View; label: string; icon: ReactNode; text: string; stat: string }
-
-/** The community's functions on a 3D wheel: swipe or drag it, it ticks as cards pass, and turns slowly by itself until touched. */
-export function Ring({ items, onOpen }: { items: RingItem[]; onOpen: (v: View) => void }) {
-  const [idx, setIdx] = useState(0)
-  const cur = items[idx] ?? items[0]!
-  return (
-    <div className="ring-wrap glass">
-      <Wheel
-        id="function-wheel"
-        label="Community functions. Swipe or use the arrow keys to roll, Enter to open."
-        count={items.length}
-        cardClass="ring-card"
-        cardHeight={240}
-        maxCard={230}
-        autoSpin
-        tilt={-9}
-        height={380}
-        onIndex={setIdx}
-        onOpen={(i) => onOpen(items[i]!.view)}
-        render={(i) => <RingCard it={items[i]!} />}
-      />
-      <div className="ring-ctrl">
-        <button className="btn sm primary" onClick={() => onOpen(cur.view)}>Open {cur.label} <ChevronRight size={15} /></button>
-      </div>
-    </div>
-  )
-}
-
-function RingCard({ it }: { it: RingItem }) {
-  return (
-    <>
-      <span className="rc-icon">{it.icon}</span>
-      <h3>{it.label}</h3>
-      <p>{it.text}</p>
-      <div className="rc-stat"><span>{it.stat}</span><ChevronRight size={16} /></div>
-    </>
-  )
-}
-
+/** Club (or domain) overview: what is moving, who is leading, who is on top. */
 export function CAbout() {
   const c = useCommunity()
   const s = useStore()
   const [leaving, setLeaving] = useState(false)
+  const [task, setTask] = useState<ID | null>(null)
   const meId = s.meId!
+  const domainId = s.domainId
+  const domain = c?.domains.find((d) => d.id === domainId) ?? null
+
   const data = useMemo(() => {
     if (!c) return null
-    const members = s.memberships.filter((m) => m.communityId === c.id)
-    const tasks = s.tasks.filter((t) => t.communityId === c.id)
+    const allMembers = s.memberships.filter((m) => m.communityId === c.id)
+    const members = domain ? allMembers.filter((m) => m.domainIds.includes(domain.id)) : allMembers
+    const tasks = s.tasks.filter((t) => t.communityId === c.id && (!domain || t.domainId === domain.id))
+    const taskIds = new Set(tasks.map((t) => t.id))
+    const pts = new Map<ID, number>()
+    for (const a of s.awards) if (a.communityId === c.id && (!domain || taskIds.has(a.taskId))) pts.set(a.userId, (pts.get(a.userId) ?? 0) + a.points)
+    const rank = (roleId: ID) => c.roles.find((r) => r.id === roleId)?.rank ?? 99
     return {
+      allMembers,
       members,
-      open: tasks.filter((t) => t.status !== 'done').length,
+      active: tasks.filter((t) => t.status === 'doing' || t.status === 'review').length,
+      // what is moving first, then what is lined up next
+      ongoing: tasks.filter((t) => t.status !== 'done').sort((a, b) => Number(a.status === 'todo') - Number(b.status === 'todo') || (a.due ?? '9999').localeCompare(b.due ?? '9999')),
+      todo: tasks.filter((t) => t.status === 'todo').length,
+      done: tasks.filter((t) => t.status === 'done').length,
       mine: tasks.filter((t) => t.status !== 'done' && t.assigneeIds.includes(meId)).length,
-      msgs: s.messages.filter((m) => c.channels.some((ch) => ch.id === m.channelId)).length,
-      posts: s.posts.filter((p) => p.communityId === c.id),
-      docs: s.docs.filter((d) => d.communityId === c.id).length,
+      board: [...pts.entries()].filter(([u]) => allMembers.some((m) => m.userId === u)).map(([userId, p]) => ({ userId, pts: p })).sort((a, b) => b.pts - a.pts).slice(0, 6),
+      leads: (domain ? allMembers.filter((m) => rank(m.roleId) <= 1 || m.domainIds.includes(domain.id)) : allMembers).filter((m) => rank(m.roleId) <= 2).sort((a, b) => rank(a.roleId) - rank(b.roleId)).slice(0, 8),
       events: s.events.filter((e) => e.communityId === c.id && e.start > Date.now()).sort((a, b) => a.start - b.start),
       requests: s.joinRequests.filter((r) => r.communityId === c.id).length,
-      voice: c.channels.filter((ch) => ch.kind === 'voice').length,
     }
-  }, [c, s.memberships, s.tasks, s.messages, s.posts, s.docs, s.events, s.joinRequests, meId])
+  }, [c, domain, s.memberships, s.tasks, s.awards, s.events, s.joinRequests, meId])
   if (!c || !data) return null
   const role = roleOf(s, c.id, meId)
   const canApprove = can(s, c.id, meId, 'approve_members')
-  const text: Record<string, [string, string]> = {
-    'c:tasks': ['The board of who is doing what.', `${data.open} open · ${data.mine} yours`],
-    'c:chat': ['Channels for every team.', `${c.channels.filter((x) => x.kind === 'text').length} channels · ${data.msgs} messages`],
-    'c:posts': ['Updates and announcements.', `${data.posts.length} posts`],
-    'c:calls': ['Drop in voice rooms.', `${data.voice} room${data.voice === 1 ? '' : 's'}`],
-    'c:docs': ['Notes, files and links in one place.', `${data.docs} item${data.docs === 1 ? '' : 's'}`],
-    'c:events': ['Meetups with RSVPs.', `${data.events.length} upcoming`],
-    'c:members': ['People, roles and requests.', `${data.members.length} members${canApprove && data.requests ? ` · ${data.requests} waiting` : ''}`],
-    'c:settings': ['Roles, permissions and settings.', `You are ${role?.name ?? 'a guest'}`],
-  }
-  const items: RingItem[] = COMMUNITY_NAV.filter((x) => x.view !== 'c:about' && x.view !== 'c:posts').map((x) => ({ view: x.view, label: x.label, icon: x.icon, text: text[x.view]![0], stat: text[x.view]![1] }))
-  const board = data.members.map((m) => ({ userId: m.userId, pts: pointsOf(s, m.userId, c.id) })).filter((b) => b.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 5)
-  const heads = data.members.filter((m) => m.roleId === 'head')
+  const roleName = (id: ID) => c.roles.find((r) => r.id === data.allMembers.find((m) => m.userId === id)?.roleId)
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <div style={{ maxWidth: 640 }}>
-          <h1>{c.name}</h1>
-          <p>{c.tagline} {c.description}</p>
+    <div className="page overview">
+      <section className="ov-hero glass" style={{ ['--wp' as string]: wallpaperCss(c.wallpaper, c.color) }}>
+        <div className="ov-hero-text">
+          <h1>{domain ? domain.name : c.name}</h1>
+          <p>{domain ? domain.description || `The ${domain.name} team in ${c.name}.` : `${c.tagline} ${c.description}`}</p>
+          <div className="row wrap" style={{ marginTop: 6 }}>
+            <VerifyBadge c={c} compact={false} />
+            <span className="tag accent">{role?.name}</span>
+          </div>
         </div>
-        <div className="row wrap">
-          <span className="tag accent">{role?.name}</span>
+        <div className="row wrap ov-actions">
           <button className="btn sm" onClick={() => { try { navigator.clipboard.writeText(c.inviteCode).then(() => toast('Invite code copied'), () => toast('Invite code: ' + c.inviteCode, 'info')) } catch { toast('Invite code: ' + c.inviteCode, 'info') } }}>
             <Copy size={14} /> Invite code {c.inviteCode}
           </button>
-          <button className="btn sm ghost" onClick={() => setLeaving(true)}><LogOut size={14} /> Leave</button>
+          <button className="btn sm" onClick={() => setLeaving(true)}><LogOut size={14} /> Leave</button>
         </div>
-      </div>
+      </section>
 
       <DomainBar />
-      <Ring items={items} onOpen={(v) => s.go(v)} />
+
+      <div className="stat-row">
+        <button className="stat glass" onClick={() => s.go('c:tasks')}><Activity size={18} /><strong>{data.active}</strong><span>in progress</span></button>
+        <button className="stat glass" onClick={() => s.go('c:tasks')}><CheckSquare size={18} /><strong>{data.todo}</strong><span>to do</span></button>
+        <button className="stat glass" onClick={() => s.go('c:tasks')}><Trophy size={18} /><strong>{data.done}</strong><span>done</span></button>
+        <button className="stat glass" onClick={() => s.go('c:members')}><Users size={18} /><strong>{data.members.length}</strong><span>{domain ? 'in this domain' : 'members'}</span></button>
+        <button className="stat glass" onClick={() => s.go('c:events')}><CalendarDays size={18} /><strong>{data.events.length}</strong><span>upcoming</span></button>
+      </div>
+
+      <section className="hrow-block" id="ongoing">
+        <div className="hrow-head">
+          <h2><Activity size={20} /> Ongoing work</h2>
+          <button className="btn sm" onClick={() => s.go('c:tasks')}>All tasks{data.mine ? ` · ${data.mine} yours` : ''}</button>
+        </div>
+        <div className="hrow scroll">
+          {data.ongoing.map((t) => {
+            const st = STATUSES.find((x) => x.key === t.status)!
+            const d = dueLabel(t.due)
+            const done = t.checklist.filter((x) => x.done).length
+            const dom = c.domains.find((x) => x.id === t.domainId)
+            return (
+              <button key={t.id} className="hcard glass" onClick={() => setTask(t.id)} style={dom ? { boxShadow: `inset 3px 0 0 ${dom.color}` } : undefined}>
+                <div className="row" style={{ gap: 8 }}>
+                  <span className="tag" style={{ color: st.color }}>{st.label}</span>
+                  {!domain && dom && <span className="faint clip">{dom.name}</span>}
+                  <span className="grow" />
+                  {d && <span className={'tag ' + d.tone}>{d.text}</span>}
+                </div>
+                <div className="hcard-title">{t.title}</div>
+                {t.checklist.length > 0 && <div className="progress"><i style={{ width: `${(done / t.checklist.length) * 100}%` }} /></div>}
+                <div className="row" style={{ marginTop: 'auto' }}>
+                  <div className="avstack">{t.assigneeIds.slice(0, 4).map((a) => <UserAvatar key={a} id={a} size={26} />)}</div>
+                  <span className="grow" />
+                  <span className="tag pts">{t.points} pts</span>
+                </div>
+              </button>
+            )
+          })}
+          {data.ongoing.length === 0 && <div className="hcard glass empty">No open tasks right now.</div>}
+        </div>
+      </section>
 
       <div className="cards">
-        <section className="card glass">
-          <div className="card-head"><h3>Heads</h3><span className="faint">{data.members.length} members</span></div>
-          <div className="list">
-            {heads.map((m) => <div key={m.userId} className="li"><UserAvatar id={m.userId} size={30} /><div className="grow li-title"><Name id={m.userId} cid={c.id} /></div><span className="tag warn">Head</span></div>)}
-          </div>
-          {canApprove && data.requests > 0 && <button className="btn sm primary" onClick={() => s.go('c:members')}><UserPlus size={14} /> {data.requests} join request{data.requests > 1 ? 's' : ''} waiting</button>}
-        </section>
-        <section className="card glass">
-          <div className="card-head"><h3>Next up</h3></div>
-          <div className="list">
-            {data.events.slice(0, 3).map((e) => <button key={e.id} className="li" onClick={() => s.go('c:events')}><div className="grow"><div className="li-title">{e.title}</div><div className="li-sub">{eventWhen(e.start)} · {e.place}</div></div><span className="faint nowrap">{e.going.length} going</span></button>)}
-            {data.events.length === 0 && <div className="faint">No events planned.</div>}
-          </div>
-        </section>
         <section className="card glass" id="leaderboard">
-          <div className="card-head"><h3>Top contributors</h3><span className="faint">points</span></div>
+          <div className="card-head"><h3><Trophy size={17} /> Leaderboard</h3><span className="faint">{domain ? domain.name : 'all domains'}</span></div>
           <div className="list">
-            {board.map((b, i) => (
+            {data.board.map((b, i) => (
               <div key={b.userId} className="li">
                 <span className={'rank r' + (i + 1)}>{i + 1}</span>
-                <UserAvatar id={b.userId} size={28} />
+                <UserAvatar id={b.userId} size={30} />
                 <div className="grow"><div className="li-title"><Name id={b.userId} cid={c.id} showReal={false} /></div><div className="li-sub">Level {levelOf(b.pts).level}</div></div>
                 <span className="tag pts">{b.pts} pts</span>
               </div>
             ))}
-            {board.length === 0 && <div className="faint">Finish a task to get on the board.</div>}
+            {data.board.length === 0 && <div className="faint">Finish a task to get on the board.</div>}
           </div>
         </section>
-        {c.domains.length > 0 && (
+        <section className="card glass">
+          <div className="card-head"><h3><Crown size={17} /> {domain ? 'Leads and team' : 'Heads and core'}</h3><span className="faint">{data.members.length} {domain ? 'in domain' : 'members'}</span></div>
+          <div className="list">
+            {data.leads.map((m) => {
+              const r = roleName(m.userId)
+              return (
+                <div key={m.userId} className="li">
+                  <UserAvatar id={m.userId} size={30} />
+                  <div className="grow li-title"><Name id={m.userId} cid={c.id} showReal={false} /></div>
+                  {r && <span className="tag" style={{ color: r.color }}>{r.name}</span>}
+                </div>
+              )
+            })}
+          </div>
+          {canApprove && data.requests > 0 && <button className="btn sm primary" onClick={() => s.go('c:members')}><UserPlus size={14} /> {data.requests} join request{data.requests > 1 ? 's' : ''} waiting</button>}
+        </section>
+        <section className="card glass">
+          <div className="card-head"><h3><CalendarDays size={17} /> Next up</h3></div>
+          <div className="list">
+            {data.events.slice(0, 4).map((e) => <button key={e.id} className="li" onClick={() => s.go('c:events')}><div className="grow"><div className="li-title">{e.title}</div><div className="li-sub">{eventWhen(e.start)} · {e.place}</div></div><span className="faint nowrap">{e.going.length} going</span></button>)}
+            {data.events.length === 0 && <div className="faint">No events planned.</div>}
+          </div>
+        </section>
+        {!domain && c.domains.length > 0 && (
           <section className="card glass">
-            <div className="card-head"><h3>Domains</h3><span className="faint">{c.domains.length}</span></div>
+            <div className="card-head"><h3><Layers size={17} /> Domains</h3><span className="faint">{c.domains.length}</span></div>
             <div className="list">
-              {c.domains.map((d) => (
-                <button key={d.id} className="li" onClick={() => { s.setDomain(d.id); s.go('c:tasks') }}>
-                  <span className="dot" style={{ background: d.color, width: 10, height: 10 }} />
-                  <div className="grow"><div className="li-title">{d.name}</div><div className="li-sub">{d.description || 'Open tasks, chat and docs for this team'}</div></div>
-                  <span className="faint nowrap">{data.members.filter((m) => m.domainIds.includes(d.id)).length} people</span>
-                </button>
-              ))}
+              {c.domains.map((d) => {
+                const open = s.tasks.filter((t) => t.communityId === c.id && t.domainId === d.id && t.status !== 'done').length
+                return (
+                  <button key={d.id} className="li" onClick={() => s.setDomain(d.id)}>
+                    <span className="dot" style={{ background: d.color, width: 10, height: 10 }} />
+                    <div className="grow"><div className="li-title">{d.name}</div><div className="li-sub">{open} open task{open === 1 ? '' : 's'} · {data.allMembers.filter((m) => m.domainIds.includes(d.id)).length} people</div></div>
+                  </button>
+                )
+              })}
             </div>
           </section>
         )}
-        <section className="card glass">
-          <div className="card-head"><h3>About</h3></div>
-          <VerifyBadge c={c} />
-          <div className="chips">{c.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
-          <div className="faint">{c.kind === 'club' ? 'Club' : 'Hangout'} · {c.joinPolicy === 'open' ? 'anyone can join' : 'heads approve new members'}</div>
-        </section>
       </div>
+      {task && <TaskModal taskId={task} onClose={() => setTask(null)} />}
       {leaving && <Confirm title={`Leave ${c.name}?`} body="You lose access to its chat, tasks and documents. You can ask to join again later." action="Leave" danger
         onYes={() => { const r = s.leaveCommunity(c.id); toast(r.ok ? `You left ${c.name}` : r.error, r.ok ? 'ok' : 'bad') }} onClose={() => setLeaving(false)} />}
     </div>

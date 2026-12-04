@@ -91,6 +91,8 @@ export interface Community {
   folders: string[]
   domains: Domain[]
   verification: Verification
+  avatar?: string | null // club picture (data URL)
+  wallpaper?: string | null // 'p:<preset>' or an image data URL
   createdBy: ID
   createdAt: number
 }
@@ -176,6 +178,9 @@ export interface Message {
   at: number
   reactions: Record<string, ID[]>
   edited?: boolean
+  deleted?: boolean
+  files?: FileRef[]
+  sticker?: string // sticker id
 }
 
 export interface PostComment {
@@ -195,6 +200,7 @@ export interface Post {
   likes: ID[]
   comments: PostComment[]
   pinned: boolean
+  images?: string[]
   poll?: { options: { id: ID; text: string; votes: ID[] }[] }
 }
 

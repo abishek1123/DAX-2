@@ -5,7 +5,7 @@ import { areFriends, dmKey, useStore } from '../core/store'
 import type { ID, Message } from '../core/types'
 import { clock, timeAgo } from '../core/util'
 import { Confirm, Empty, toast } from '../shared/ui'
-import { Conversation } from './Chat'
+import { Conversation, previewText } from './Chat'
 
 /** On this page everyone shows by nickname only. */
 const Nick = ({ id }: { id: ID }) => <Name id={id} showReal={false} />
@@ -56,14 +56,14 @@ export function Friends() {
                 <UserAvatar id={id} size={40} />
                 <span className="fi-text">
                   <span className="fi-top"><strong className="clip"><Nick id={id} /></strong><span className="faint">{timeAgo(last.at)}</span></span>
-                  <span className="fi-last clip">{last.authorId === meId ? 'You: ' : ''}{last.text}</span>
+                  <span className="fi-last clip">{last.authorId === meId ? 'You: ' : ''}{previewText(last)}</span>
                 </span>
               </button>
             ))}
             {chats.length === 0 && <div className="faint" style={{ padding: 12 }}>No chats yet.</div>}
           </nav>
           {activeOther ? (
-            <Conversation channelId={dmKey(meId, activeOther)} cid={null}
+            <Conversation channelId={dmKey(meId, activeOther)} cid={null} otherId={activeOther}
               head={<><UserAvatar id={activeOther} size={30} /><strong className="grow"><Nick id={activeOther} /></strong>
                 {areFriends(s, meId, activeOther) && <button className="btn sm ghost" onClick={() => setRemoving(activeOther)}><UserMinus size={15} /> Remove friend</button>}</>}
               locked={areFriends(s, meId, activeOther) ? undefined : 'You can only message friends'} />
@@ -76,7 +76,7 @@ export function Friends() {
           <div className="row" style={{ gap: 8 }}><UserAvatar id={peekChat.id} size={26} /><strong><Nick id={peekChat.id} /></strong></div>
           {peekChat.recent.map((m) => (
             <div key={m.id} className={'peek-msg' + (m.authorId === meId ? ' mine' : '')}>
-              <span>{m.text}</span><span className="faint">{clock(m.at)}</span>
+              <span>{previewText(m)}</span><span className="faint">{clock(m.at)}</span>
             </div>
           ))}
         </div>

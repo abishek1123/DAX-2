@@ -6,6 +6,8 @@ export type Mode = 'light' | 'dark'
 interface Prefs {
   mode: Mode
   sound: boolean // tick sound on the task wheel
+  sideCollapsed: boolean
+  toggleSide: () => void
   setMode: (m: Mode) => void
   toggleMode: () => void
   setSound: (v: boolean) => void
@@ -20,6 +22,8 @@ export const usePrefs = create<Prefs>()(
     (set) => ({
       mode: systemDark() ? 'dark' : 'light',
       sound: true,
+      sideCollapsed: false,
+      toggleSide: () => set((s) => ({ sideCollapsed: !s.sideCollapsed })),
       setMode: (mode) => set({ mode }),
       toggleMode: () => set((s) => ({ mode: s.mode === 'dark' ? 'light' : 'dark' })),
       setSound: (sound) => set({ sound }),

@@ -22,7 +22,8 @@ export function Avatar({ user, size = 34, name }: { user?: User | null; size?: n
   )
 }
 
-export function CBadge({ c, size = 44 }: { c: Pick<Community, 'name' | 'color'>; size?: number }) {
+export function CBadge({ c, size = 44 }: { c: Pick<Community, 'name' | 'color'> & { avatar?: string | null }; size?: number }) {
+  if (c.avatar) return <img className="cbadge" src={c.avatar} alt="" aria-hidden style={{ width: size, height: size, borderRadius: size * 0.32, objectFit: 'cover' }} />
   return (
     <span className="cbadge" aria-hidden style={{ width: size, height: size, fontSize: size * 0.36, borderRadius: size * 0.32, background: `linear-gradient(140deg, ${c.color}, color-mix(in srgb, ${c.color} 55%, #000))` }}>
       {initials(c.name.replace(/^VIT\s+/i, ''))}

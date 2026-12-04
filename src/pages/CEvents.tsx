@@ -1,6 +1,6 @@
-import { CalendarDays, Check, MapPin, Plus, Trash2 } from 'lucide-react'
+import { CalendarDays, Check, MapPin, Plus, Trash2, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { UserAvatar } from '../app/common'
+import { Name, UserAvatar } from '../app/common'
 import { can, useCommunity, useStore } from '../core/store'
 import type { ID } from '../core/types'
 import { addDays } from '../core/util'
@@ -14,6 +14,7 @@ export function CEvents() {
   const { addEvent, toggleGoing, deleteEvent } = useStore.getState()
   const [making, setMaking] = useState(false)
   const [del, setDel] = useState<ID | null>(null)
+  const [who, setWho] = useState<ID | null>(null)
   const [f, setF] = useState({ title: '', date: addDays(3), time: '18:00', place: '', description: '' })
   const [err, setErr] = useState('')
   const list = useMemo(() => events.filter((e) => e.communityId === c?.id).sort((a, b) => a.start - b.start), [events, c?.id])
@@ -52,7 +53,10 @@ export function CEvents() {
         </div>
         {e.description && <p className="muted">{e.description}</p>}
         <div className="spread">
-          <div className="row" style={{ gap: 8 }}><div className="avstack">{e.going.slice(0, 5).map((g) => <UserAvatar key={g} id={g} size={26} />)}</div><span className="faint">{e.going.length} going</span></div>
+          <button className="going-btn" onClick={() => setWho(e.id)} aria-label={`See who is going to ${e.title}`} disabled={e.going.length === 0}>
+            <div className="avstack">{e.going.slice(0, 5).map((g) => <UserAvatar key={g} id={g} size={26} />)}</div>
+            <span>{e.going.length} going</span>
+          </button>
           {e.start >= Date.now() && <button className={'btn sm' + (going ? '' : ' primary')} onClick={() => toggleGoing(e.id)} aria-pressed={going}>{going ? <><Check size={14} /> Going</> : 'I\'m going'}</button>}
         </div>
       </section>
@@ -80,6 +84,29 @@ export function CEvents() {
           {err && <div className="err">{err}</div>}
         </Modal>
       )}
+      {who && (() => {
+        const e = list.find((x) => x.id === who)
+        if (!e) return null
+        const people = [...e.going].sort((a, b) => (a === meId ? -1 : b === meId ? 1 : 0))
+        return (
+          <Modal title={<span className="row"><Users size={18} /> Going to {e.title}</span>} onClose={() => setWho(null)}>
+            <div className="faint">{people.length} {people.length === 1 ? 'person' : 'people'} · {new Date(e.start).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</div>
+            <div className="list" id="going-list">
+              {people.map((g) => {
+                const m = useStore.getState().memberships.find((x) => x.communityId === c.id && x.userId === g)
+                const role = c.roles.find((r) => r.id === m?.roleId)
+                return (
+                  <div key={g} className="li">
+                    <UserAvatar id={g} size={34} />
+                    <div className="grow li-title"><Name id={g} cid={c.id} showReal={false} />{g === meId && <span className="faint"> (you)</span>}</div>
+                    {role && <span className="tag" style={{ color: role.color }}>{role.name}</span>}
+                  </div>
+                )
+              })}
+            </div>
+          </Modal>
+        )
+      })()}
       {del && <Confirm title="Cancel this event?" body="It is removed for everyone." action="Cancel event" danger onYes={() => { deleteEvent(del); toast('Event cancelled') }} onClose={() => setDel(null)} />}
     </div>
   )
