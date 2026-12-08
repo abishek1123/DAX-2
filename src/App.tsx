@@ -8,6 +8,7 @@ import { Onboarding } from './auth/Onboarding'
 import { Register } from './auth/Register'
 import { usePrefs } from './core/prefs'
 import { useMe, useStore } from './core/store'
+import { useDesktopAlerts } from './features/notify/useDesktopAlerts'
 import { Toasts } from './shared/ui'
 
 /** Light/night switch for the sign-in screens. Inside the app it lives in the top bar. */
@@ -27,6 +28,7 @@ export default function App() {
   const mode = usePrefs((s) => s.mode)
   const screen = useStore((s) => s.screen)
   const me = useMe()
+  useDesktopAlerts()
 
   useEffect(() => {
     const r = document.documentElement
