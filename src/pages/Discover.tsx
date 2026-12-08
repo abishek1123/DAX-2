@@ -1,6 +1,9 @@
-import { BadgeCheck, KeyRound, Plus, Search, SlidersHorizontal, Users } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { VerifyBadge } from '../app/common'
+import { ArrowLeft, BadgeCheck, KeyRound, Plus, Search, SlidersHorizontal, Users } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { UserAvatar, VerifyBadge } from '../app/common'
+import { REMOTE, supabase } from '../core/backend'
+import { loadDiscover } from '../core/sync'
+import { eventWhen, timeAgo } from '../core/util'
 import { allInterests } from '../core/seed'
 import { useMe, useStore } from '../core/store'
 import type { CommunityKind, JoinPolicy } from '../core/types'
@@ -28,17 +31,21 @@ export function CreateCommunityModal({ onClose }: { onClose: () => void }) {
     if (!f.tags.includes(name)) setF({ ...f, tags: [...f.tags, name].slice(0, 5) })
     setNewTopic('')
   }
-  const save = () => {
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
     if (f.name.trim().length < 3) return setErr('Name needs at least 3 characters.')
     if (verify && v.institution.trim().length < 3) return setErr('Enter the institution that recognises this club, e.g. VIT Vellore.')
     if (verify && v.officialName.trim().length < 3) return setErr('Enter the club\'s official name at that institution.')
-    const id = create({ ...f, tagline: f.tagline || (f.kind === 'club' ? 'A new club on dax' : 'A new hangout'), verify: verify ? v : null })
+    setBusy(true)
+    const id = await create({ ...f, tagline: f.tagline || (f.kind === 'club' ? 'A new club on dax' : 'A new hangout'), verify: verify ? v : null })
+    setBusy(false)
+    if (!id) return
     toast(verify ? `${f.name.trim()} is ready. Verification is now under review.` : `${f.name.trim()} is ready. You are the head.`)
     go('c:about', id)
     onClose()
   }
   return (
-    <Modal title="Start a community" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save} id="create-save">Create</button></>}>
+    <Modal title="Start a community" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save} disabled={busy} id="create-save">{busy ? 'Creating…' : 'Create'}</button></>}>
       <div className="chips">
         <button className={'chip' + (f.kind === 'club' ? ' on' : '')} onClick={() => setF({ ...f, kind: 'club', joinPolicy: 'approval' })}>Club · structured, with heads and tasks</button>
         <button className={'chip' + (f.kind === 'hangout' ? ' on' : '')} onClick={() => setF({ ...f, kind: 'hangout', joinPolicy: 'open' })}>Hangout · casual, like a server</button>
@@ -80,7 +87,94 @@ export function CreateCommunityModal({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** A club's page before you join: what it is, who runs it, what is coming up. */
+function ClubPreview({ cid, invite }: { cid: string; invite: string | null }) {
+  const s = useStore()
+  const c = s.communities.find((x) => x.id === cid)
+  const meId = s.meId!
+  const [data, setData] = useState<Preview | null>(null)
+  const [applying, setApplying] = useState(false)
+  const joined = s.memberships.some((m) => m.communityId === cid && m.userId === meId)
+  const req = s.joinRequests.find((r) => r.communityId === cid && r.userId === meId)
+  useEffect(() => {
+    let live = true
+    if (REMOTE) {
+      void supabase.rpc('community_preview', { cid }).then(({ data: d }) => {
+        if (!live || !d) return
+        const p = d as RemotePreview
+        import('../core/sync').then(({ ingest }) => useStore.setState((st) => { ingest(st as never, 'communities', p.community) }))
+        setData({
+          heads: p.heads.map((h) => ({ id: h.user_id, name: h.alias, role: h.role })),
+          events: p.events.map((e) => ({ id: e.id, title: e.title, start: Date.parse(e.starts_at), place: e.place })),
+          news: p.announcements.map((a) => ({ id: a.id, text: a.text, at: Date.parse(a.created_at) })),
+        })
+      })
+    } else {
+      const st = useStore.getState()
+      const c0 = st.communities.find((x) => x.id === cid)
+      setData({
+        heads: st.memberships.filter((m) => m.communityId === cid && (c0?.roles.find((r) => r.id === m.roleId)?.rank ?? 9) <= 1)
+          .map((m) => ({ id: m.userId, name: m.alias, role: c0?.roles.find((r) => r.id === m.roleId)?.name ?? '' })).slice(0, 8),
+        events: st.events.filter((e) => e.communityId === cid && e.start > Date.now()).sort((a, b) => a.start - b.start).slice(0, 3).map((e) => ({ id: e.id, title: e.title, start: e.start, place: e.place })),
+        news: st.posts.filter((p) => p.communityId === cid && p.kind === 'announcement').slice(0, 3).map((p) => ({ id: p.id, text: p.text.slice(0, 280), at: p.at })),
+      })
+    }
+    return () => { live = false }
+  }, [cid])
+  if (!c) return <div className="page"><div className="glass"><Empty icon={<Users size={28} />} title="Loading…" /></div></div>
+  const count = c.memberCount ?? s.memberships.filter((m) => m.communityId === c.id).length
+  return (
+    <div className="page">
+      <div className="row"><button className="btn sm ghost" onClick={() => s.preview(null)}><ArrowLeft size={15} /> All communities</button></div>
+      <section className="glass preview-hero" style={{ borderTop: `4px solid ${c.color}` }}>
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          <CBadge c={c} size={64} />
+          <div className="grow" style={{ minWidth: 0 }}>
+            <h1 style={{ margin: 0 }}>{c.name}</h1>
+            <div className="faint">{c.kind === 'club' ? 'Club' : 'Hangout'} · {count} member{count === 1 ? '' : 's'} · {c.joinPolicy === 'open' ? 'Anyone can join' : 'Heads approve each request'}{c.emailDomain ? ` · @${c.emailDomain} emails only` : ''}</div>
+            <div style={{ marginTop: 8 }}><VerifyBadge c={c} /></div>
+          </div>
+          <div>
+            {joined ? <button className="btn primary" onClick={() => s.go('c:about', c.id)}>Open</button>
+              : req && req.status !== 'declined' ? <div className="row"><span className="tag warn">Request sent</span><button className="btn sm ghost" onClick={() => { s.withdrawRequest(c.id); toast('Request withdrawn') }}>Withdraw</button></div>
+              : <button className="btn primary" id="preview-apply" onClick={() => setApplying(true)}>{c.joinPolicy === 'open' || invite ? 'Join' : 'Apply to join'}</button>}
+          </div>
+        </div>
+        {req?.status === 'declined' && <div className="err">Your last request was not accepted{req.reason ? `: ${req.reason}` : '.'} You can apply again after a day.</div>}
+        <p className="muted" style={{ margin: 0 }}>{c.description || c.tagline}</p>
+        <div className="chips">{c.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
+      </section>
+      <div className="cards">
+        <section className="card glass"><h3>Who runs it</h3>
+          {data?.heads.length ? data.heads.map((h) => <div key={h.id} className="row"><UserAvatar id={h.id} size={26} /><span>{h.name}</span><span className="faint">{h.role}</span></div>) : <div className="faint">Not shown yet.</div>}
+        </section>
+        <section className="card glass"><h3>Coming up</h3>
+          {data?.events.length ? data.events.map((e) => <div key={e.id}><strong>{e.title}</strong><div className="faint">{eventWhen(e.start)}{e.place ? ' · ' + e.place : ''}</div></div>) : <div className="faint">No events planned.</div>}
+        </section>
+        <section className="card glass"><h3>Latest announcements</h3>
+          {data?.news.length ? data.news.map((n) => <div key={n.id}><div style={{ whiteSpace: 'pre-wrap' }}>{n.text}</div><div className="faint">{timeAgo(n.at)}</div></div>) : <div className="faint">Nothing yet.</div>}
+        </section>
+      </div>
+      {applying && <JoinModal c={c} invite={invite} onClose={() => setApplying(false)} onJoined={() => s.go('c:about', c.id)} />}
+    </div>
+  )
+}
+type Preview = { heads: { id: string; name: string; role: string }[]; events: { id: string; title: string; start: number; place: string }[]; news: { id: string; text: string; at: number }[] }
+type RemotePreview = {
+  community: Record<string, unknown>
+  heads: { user_id: string; alias: string; role: string }[]
+  events: { id: string; title: string; starts_at: string; place: string }[]
+  announcements: { id: string; text: string; created_at: string }[]
+}
+
 export function Discover() {
+  const previewId = useStore((s) => s.previewId)
+  const invite = useStore((s) => s.pendingInvite)
+  if (previewId) return <ClubPreview key={previewId} cid={previewId} invite={invite} />
+  return <DiscoverList />
+}
+
+function DiscoverList() {
   const s = useStore()
   const meId = s.meId!
   const me = s.users.find((u) => u.id === meId)
@@ -93,22 +187,29 @@ export function Discover() {
   const [panel, setPanel] = useState(false)
   const [draft, setDraft] = useState<{ tag: string | null; kind: Kind; join: Join }>({ tag: null, kind: 'all', join: 'any' })
   const [codeOpen, setCodeOpen] = useState(false)
-  const [applying, setApplying] = useState<string | null>(null)
   const active = (tag ? 1 : 0) + (kind !== 'all' ? 1 : 0) + (join !== 'any' ? 1 : 0)
   const topics = useMemo(() => allInterests(s.communities), [s.communities])
   const [code, setCode] = useState('')
+  // with a server, search runs there (biggest communities first)
+  useEffect(() => {
+    const t = window.setTimeout(() => void loadDiscover(q), q ? 300 : 0)
+    return () => window.clearTimeout(t)
+  }, [q])
   const list = useMemo(() => {
     const t = q.trim().toLowerCase()
     const score = (tags: string[]) => tags.filter((x) => me?.interests.includes(x)).length
+    const mine = new Set(s.memberships.filter((m) => m.userId === meId).map((m) => m.communityId))
     return s.communities
-      .filter((c) => (join === 'any' || c.joinPolicy === join) && (kind === 'all' || (kind === 'verified' ? c.verification.status === 'verified' : c.kind === kind)) && (!tag || c.tags.includes(tag)) && (!t || c.name.toLowerCase().includes(t) || c.tagline.toLowerCase().includes(t)))
-      .sort((a, b) => score(b.tags) - score(a.tags) || a.name.localeCompare(b.name))
-  }, [s.communities, q, tag, kind, join, me])
+      .filter((c) => (c.listed !== false || mine.has(c.id)) && (join === 'any' || c.joinPolicy === join) && (kind === 'all' || (kind === 'verified' ? c.verification.status === 'verified' : c.kind === kind)) && (!tag || c.tags.includes(tag)) && (!t || c.name.toLowerCase().includes(t) || c.tagline.toLowerCase().includes(t)))
+      .sort((a, b) => score(b.tags) - score(a.tags) || (b.memberCount ?? 0) - (a.memberCount ?? 0) || a.name.localeCompare(b.name))
+  }, [s.communities, s.memberships, meId, q, tag, kind, join, me])
 
-  const joinCode = () => {
-    const r = s.joinByCode(code)
-    toast(r.message, r.ok ? 'ok' : 'bad')
-    if (r.ok && r.id) { setCode(''); s.go('c:about', r.id) }
+  const openCode = async () => {
+    const r = await s.openInvite(code)
+    if (!r.ok || !r.id) return toast(r.message, 'bad')
+    setCode('')
+    if (r.message) { toast(r.message, 'info'); return s.go('c:about', r.id) }
+    s.preview(r.id, code.trim().toUpperCase())
   }
 
   return (
@@ -126,9 +227,9 @@ export function Discover() {
         </button>
         <div style={{ marginLeft: 'auto' }}>
           {codeOpen ? (
-            <form className="row" onSubmit={(e) => { e.preventDefault(); joinCode() }}>
+            <form className="row" onSubmit={(e) => { e.preventDefault(); void openCode() }}>
               <input className="input sm" id="invite-code" autoFocus style={{ width: 150, textTransform: 'uppercase' }} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Invite code" aria-label="Invite code" maxLength={8} />
-              <button className="btn sm" type="submit" disabled={!code.trim()}><KeyRound size={14} /> Join</button>
+              <button className="btn sm" type="submit" disabled={!code.trim()}><KeyRound size={14} /> Open</button>
             </form>
           ) : <button className="btn sm ghost" onClick={() => setCodeOpen(true)}><KeyRound size={14} /> Invite code</button>}
         </div>
@@ -167,8 +268,8 @@ export function Discover() {
       <div className="cards">
         {list.map((c) => {
           const joined = s.memberships.some((m) => m.communityId === c.id && m.userId === meId)
-          const requested = s.joinRequests.some((r) => r.communityId === c.id && r.userId === meId)
-          const count = s.memberships.filter((m) => m.communityId === c.id).length
+          const req = s.joinRequests.find((r) => r.communityId === c.id && r.userId === meId)
+          const count = c.memberCount ?? s.memberships.filter((m) => m.communityId === c.id).length
           return (
             <section key={c.id} className="card glass">
               <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -181,20 +282,15 @@ export function Discover() {
               <div><VerifyBadge c={c} /></div>
               <p className="muted">{c.tagline}</p>
               <div className="chips">{c.tags.map((t) => <span key={t} className={'tag' + (me?.interests.includes(t) ? ' accent' : '')}>{t}</span>)}</div>
-              <div>
+              <div className="row">
                 {joined ? <button className="btn sm" onClick={() => s.go('c:about', c.id)}>Open</button>
-                  : requested ? <button className="btn sm" disabled>Request sent</button>
-                  : <button className="btn sm primary" data-join={c.id} onClick={() => {
-                      if ((c.questions ?? []).length || c.joinPolicy !== 'open') return setApplying(c.id)
-                      const r = s.joinCommunity(c.id)
-                      toast(r === 'joined' ? `You joined ${c.name}` : `Request sent to ${c.name}'s heads`)
-                    }}>{c.joinPolicy === 'open' ? 'Join' : 'Apply to join'}</button>}
+                  : req && req.status !== 'declined' ? <button className="btn sm" onClick={() => s.preview(c.id)}>Request sent</button>
+                  : <button className="btn sm primary" data-join={c.id} onClick={() => s.preview(c.id)}>{c.joinPolicy === 'open' ? 'Look and join' : 'Look and apply'}</button>}
               </div>
             </section>
           )
         })}
       </div>
-      {applying && (() => { const ac = s.communities.find((x) => x.id === applying); return ac ? <JoinModal c={ac} onClose={() => setApplying(null)} /> : null })()}
     </div>
   )
 }

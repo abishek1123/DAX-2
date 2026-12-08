@@ -8,6 +8,7 @@ export type Perm =
   | 'manage_roles'
   | 'post_announcements'
   | 'pin_posts'
+  | 'moderate_chat'
   | 'manage_channels'
   | 'manage_docs'
   | 'manage_events'
@@ -106,8 +107,21 @@ export interface Community {
   avatar?: string | null // club picture (data URL)
   wallpaper?: string | null // 'p:<preset>' or an image data URL
   questions?: JoinQuestion[]
+  listed?: boolean // shows in Discover (default true)
+  emailDomain?: string | null // e.g. vitstudent.ac.in: joiners need a confirmed email there
+  memberCount?: number // from the server; locally we count memberships
   createdBy: ID
   createdAt: number
+}
+
+/** An invite link/code. It skips approval, so only people who approve members see or make them, and it expires. */
+export interface Invite {
+  code: string
+  communityId: ID
+  expiresAt: number
+  maxUses: number | null
+  uses: number
+  createdBy: ID
 }
 
 export interface Membership {
@@ -118,6 +132,7 @@ export interface Membership {
   domainIds: ID[]
   joinedAt: number
   answers?: Answers // club profile, seen by the member and the people who approve members
+  points?: number // kept by the server from awards
 }
 
 export interface JoinRequest {
@@ -127,6 +142,8 @@ export interface JoinRequest {
   note: string
   at: number
   answers?: Answers
+  status?: 'pending' | 'declined'
+  reason?: string
 }
 
 export type TaskStatus = 'todo' | 'doing' | 'review' | 'done'
@@ -137,6 +154,7 @@ export interface TaskComment {
   authorId: ID
   text: string
   at: number
+  edited?: boolean
 }
 
 export interface FileRef {
@@ -194,6 +212,7 @@ export interface Message {
   reactions: Record<string, ID[]>
   edited?: boolean
   deleted?: boolean
+  deletedBy?: ID | null
   files?: FileRef[]
   sticker?: string // sticker id
 }
@@ -217,6 +236,9 @@ export interface Post {
   pinned: boolean
   images?: string[]
   poll?: { options: { id: ID; text: string; votes: ID[] }[] }
+  edited?: boolean
+  reads?: { userId: ID; at: number; ack: boolean }[] // announcement read receipts
+  readCount?: number
 }
 
 export interface Doc {
@@ -239,8 +261,12 @@ export interface ClubEvent {
   title: string
   description: string
   start: number
+  end?: number | null
   place: string
+  capacity?: number | null
   going: ID[]
+  attended?: ID[] // checked in at the venue
+  checkinCode?: string // organisers only
   createdBy: ID
 }
 
@@ -250,7 +276,8 @@ export interface Notice {
   text: string
   at: number
   read: boolean
-  link?: { communityId?: ID; view?: string }
+  kind?: string
+  link?: { communityId?: ID; view?: string; taskId?: ID; postId?: ID; eventId?: ID; channelId?: ID; dm?: ID }
 }
 
 export interface FriendRequest {
@@ -278,4 +305,4 @@ export type View =
   | 'c:members'
   | 'c:settings'
 
-export type Screen = 'login' | 'register' | 'onboarding' | 'app'
+export type Screen = 'login' | 'register' | 'onboarding' | 'app' | 'reset' | 'loading'

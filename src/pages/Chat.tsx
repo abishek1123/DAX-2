@@ -1,7 +1,11 @@
-import { AtSign, Ban, CheckSquare, Hash, Lock, Megaphone, MessageSquare, Paperclip, Plus, SendHorizontal, Smile, SmilePlus, Sticker, Trash2, Users, X } from 'lucide-react'
+import { ArrowDown, AtSign, Ban, Check, CheckSquare, Hash, Lock, Megaphone, MessageSquare, Paperclip, Pencil, Plus, SendHorizontal, Smile, SmilePlus, Sticker, Trash2, Users, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { DomainBar, Name, UserAvatar } from '../app/common'
-import { can, useCommunity, useStore } from '../core/store'
+import { can, unreadFor, useCommunity, useStore } from '../core/store'
+import { REMOTE } from '../core/backend'
+import { loadMessages } from '../core/sync'
+import { useFileUrl } from '../shared/files'
 import type { FileRef, ID, Message, Task } from '../core/types'
 import { clock, dayLabel, fmtSize } from '../core/util'
 import { Empty, Modal, toast, useClickOutside } from '../shared/ui'
@@ -19,7 +23,8 @@ export const STICKERS: { id: string; emoji: string; label: string }[] = [
   { id: 'eyes', emoji: '👀', label: 'Looking' },
   { id: 'bot', emoji: '🤖', label: 'Beep boop' },
 ]
-const MAX_CHAT_FILE = 1.5 * 1024 * 1024
+// with a server files go to storage (10 MB); offline they live in the browser, so keep them small
+const MAX_CHAT_FILE = REMOTE ? 10 * 1024 * 1024 : 1.5 * 1024 * 1024
 
 /* ---------- message body: mentions and task references ---------- */
 
@@ -76,15 +81,18 @@ export function RichText({ text, cid, onTask }: { text: string; cid: ID | null; 
 }
 
 function Attachment({ f }: { f: FileRef }) {
-  if (f.mime.startsWith('image/')) return <a href={f.content} download={f.name} className="att-media"><img src={f.content} alt={f.name} /></a>
-  if (f.mime.startsWith('video/')) return <video className="att-media" src={f.content} controls preload="metadata" />
+  const url = useFileUrl(f.content)
+  if (f.mime.startsWith('image/')) return url ? <a href={url} download={f.name} target="_blank" rel="noreferrer" className="att-media"><img src={url} alt={f.name} /></a> : <span className="att-media faint">{f.name}</span>
+  if (f.mime.startsWith('video/')) return url ? <video className="att-media" src={url} controls preload="metadata" /> : null
   return <FileChip f={f} />
 }
 
 function MessageRow({ m, cont, cid, onTask }: { m: Message; cont: boolean; cid: ID | null; onTask: (id: ID) => void }) {
   const meId = useStore((s) => s.meId)!
-  const { toggleReaction, deleteMessage } = useStore.getState()
+  const moderator = useStore((s) => !!cid && can(s, cid, s.meId, 'moderate_chat'))
+  const { toggleReaction, deleteMessage, editMessage } = useStore.getState()
   const [pick, setPick] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
   const ref = useClickOutside<HTMLDivElement>(pick, () => setPick(false))
   const sticker = m.sticker && STICKERS.find((x) => x.id === m.sticker)
   return (
@@ -93,10 +101,16 @@ function MessageRow({ m, cont, cid, onTask }: { m: Message; cont: boolean; cid: 
       <div style={{ minWidth: 0 }}>
         {!cont && <div className="row" style={{ gap: 8 }}><span className="msg-name"><Name id={m.authorId} cid={cid} showReal={false} /></span><span className="faint">{clock(m.at)}</span></div>}
         {m.deleted ? (
-          <div className="msg-text deleted"><Ban size={14} /> {m.authorId === meId ? 'You deleted this message' : 'This message was deleted'}</div>
+          <div className="msg-text deleted"><Ban size={14} /> {m.authorId === meId ? (m.deletedBy && m.deletedBy !== meId ? 'A moderator removed your message' : 'You deleted this message') : m.deletedBy && m.deletedBy !== m.authorId ? 'Removed by a moderator' : 'This message was deleted'}</div>
+        ) : editing !== null ? (
+          <form className="row" onSubmit={(e) => { e.preventDefault(); editMessage(m.id, editing); setEditing(null) }}>
+            <input className="input sm grow" autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setEditing(null) }} aria-label="Edit message" maxLength={2000} />
+            <button className="icon-btn sm" type="submit" aria-label="Save"><Check size={16} /></button>
+            <button className="icon-btn sm" type="button" onClick={() => setEditing(null)} aria-label="Cancel"><X size={16} /></button>
+          </form>
         ) : (
           <>
-            {m.text && <div className="msg-text"><RichText text={m.text} cid={cid} onTask={onTask} /></div>}
+            {m.text && <div className="msg-text"><RichText text={m.text} cid={cid} onTask={onTask} />{m.edited && <span className="faint"> (edited)</span>}</div>}
             {sticker && <div className="sticker"><span>{sticker.emoji}</span><b>{sticker.label}</b></div>}
             {m.files && m.files.length > 0 && <div className="atts">{m.files.map((f, i) => <Attachment key={i} f={f} />)}</div>}
           </>
@@ -112,7 +126,8 @@ function MessageRow({ m, cont, cid, onTask }: { m: Message; cont: boolean; cid: 
       {!m.deleted && (
         <div className="msg-tools glass glass-strong" ref={ref}>
           <button className="icon-btn sm" onClick={() => setPick(!pick)} aria-label="React"><SmilePlus size={16} /></button>
-          {m.authorId === meId && <button className="icon-btn sm" onClick={() => deleteMessage(m.id)} aria-label="Delete"><Trash2 size={16} /></button>}
+          {m.authorId === meId && m.text && <button className="icon-btn sm" onClick={() => setEditing(m.text)} aria-label="Edit"><Pencil size={15} /></button>}
+          {(m.authorId === meId || moderator) && <button className="icon-btn sm" onClick={() => deleteMessage(m.id)} aria-label={m.authorId === meId ? 'Delete' : 'Remove as moderator'}><Trash2 size={16} /></button>}
           {pick && (
             <div className="menu glass glass-strong row" style={{ right: 0, top: 36, minWidth: 0, gap: 2 }}>
               {QUICK.map((e) => <button key={e} className="icon-btn sm" onClick={() => { toggleReaction(m.id, e); setPick(false) }}>{e}</button>)}
@@ -158,6 +173,7 @@ function Composer({ channelId, cid, otherId }: { channelId: ID; cid: ID | null; 
   const [panel, setPanel] = useState<'emoji' | 'sticker' | null>(null)
   const [q, setQ] = useState<{ trig: '@' | '#'; query: string; start: number } | null>(null)
   const [hi, setHi] = useState(0)
+  const [moved, setMoved] = useState(false) // Enter picks a suggestion only after arrowing through the list
   const map = useRef<Record<string, string>>({})
   const ta = useRef<HTMLTextAreaElement>(null)
   const fileIn = useRef<HTMLInputElement>(null)
@@ -178,7 +194,7 @@ function Composer({ channelId, cid, otherId }: { channelId: ID; cid: ID | null; 
 
   const detect = (value: string, caret: number) => {
     const m = /(^|\s)([@#])([^\s@#]{0,30})$/.exec(value.slice(0, caret))
-    if (m) { setQ({ trig: m[2] as '@' | '#', query: m[3]!, start: caret - m[3]!.length - 1 }); setHi(0) } else setQ(null)
+    if (m) { setQ({ trig: m[2] as '@' | '#', query: m[3]!, start: caret - m[3]!.length - 1 }); setHi(0); setMoved(false) } else setQ(null)
   }
   const choose = (x: Suggest) => {
     if (!q) return
@@ -205,7 +221,7 @@ function Composer({ channelId, cid, otherId }: { channelId: ID; cid: ID | null; 
     if (!fl) return
     const out: FileRef[] = []
     for (const f of Array.from(fl)) {
-      if (f.size > MAX_CHAT_FILE) { toast(`${f.name} is over ${fmtSize(MAX_CHAT_FILE)}. Bigger files come with the backend.`, 'bad'); continue }
+      if (f.size > MAX_CHAT_FILE) { toast(`${f.name} is over ${fmtSize(MAX_CHAT_FILE)}.`, 'bad'); continue }
       const content = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => res(''); r.readAsDataURL(f) })
       if (content) out.push({ name: f.name, mime: f.type || 'application/octet-stream', size: f.size, content })
     }
@@ -268,9 +284,10 @@ function Composer({ channelId, cid, otherId }: { channelId: ID; cid: ID | null; 
           onClick={(e) => detect(text, e.currentTarget.selectionStart ?? text.length)}
           onKeyDown={(e) => {
             if (list.length) {
-              if (e.key === 'ArrowDown') { e.preventDefault(); setHi((hi + 1) % list.length); return }
-              if (e.key === 'ArrowUp') { e.preventDefault(); setHi((hi - 1 + list.length) % list.length); return }
-              if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(list[hi]!); return }
+              if (e.key === 'ArrowDown') { e.preventDefault(); setMoved(true); setHi((hi + 1) % list.length); return }
+              if (e.key === 'ArrowUp') { e.preventDefault(); setMoved(true); setHi((hi - 1 + list.length) % list.length); return }
+              // "Meet in room #2" + Enter sends; Enter only inserts once you picked with the arrows (Tab always does)
+              if (e.key === 'Tab' || (e.key === 'Enter' && moved)) { e.preventDefault(); choose(list[hi]!); return }
               if (e.key === 'Escape') { e.preventDefault(); setQ(null); return }
             }
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() }
@@ -284,16 +301,58 @@ function Composer({ channelId, cid, otherId }: { channelId: ID; cid: ID | null; 
 /** Message list + composer for any channel id (community channel or DM). */
 export function Conversation({ channelId, cid, head, locked, otherId = null }: { channelId: ID; cid: ID | null; head: ReactNode; locked?: string; otherId?: ID | null }) {
   const all = useStore((s) => s.messages)
+  const meId = useStore((s) => s.meId)
   const msgs = useMemo(() => all.filter((m) => m.channelId === channelId).sort((a, b) => a.at - b.at), [all, channelId])
   const [task, setTask] = useState<ID | null>(null)
+  const [more, setMore] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [fresh, setFresh] = useState(0) // new messages that arrived while scrolled up
+  const box = useRef<HTMLDivElement>(null)
   const end = useRef<HTMLDivElement>(null)
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs.length, channelId])
+  const near = useRef(true)
+  const count = useRef(0)
+  const markChatRead = useStore((s) => s.markChatRead)
+
+  // first page from the server, then "Load older"
+  useEffect(() => {
+    let live = true
+    near.current = true
+    setFresh(0)
+    void loadMessages(channelId).then((m) => { if (live) setMore(m) })
+    return () => { live = false }
+  }, [channelId])
+  // review bug 15: follow new messages only when already at the bottom (or when I sent it)
+  useLayoutEffect(() => {
+    const added = msgs.length - count.current
+    const last = msgs[msgs.length - 1]
+    count.current = msgs.length
+    if (added <= 0) return
+    if (near.current || last?.authorId === meId) { end.current?.scrollIntoView({ block: 'end' }); setFresh(0); markChatRead(channelId) }
+    else setFresh((n) => n + added)
+  }, [msgs, meId, channelId, markChatRead])
+  useEffect(() => { count.current = 0; end.current?.scrollIntoView({ block: 'end' }); markChatRead(channelId) }, [channelId, markChatRead])
+
+  const older = async () => {
+    const el = box.current
+    const h = el?.scrollHeight ?? 0
+    setBusy(true)
+    const m = await loadMessages(channelId, true)
+    setBusy(false)
+    setMore(m)
+    // keep the reader's place
+    requestAnimationFrame(() => { if (el) el.scrollTop += el.scrollHeight - h })
+  }
 
   let lastDay = ''
   return (
-    <div className="chat-main glass">
+    <div className="chat-main glass" style={{ position: 'relative' }}>
       <div className="chat-head">{head}</div>
-      <div className="msgs scroll">
+      <div className="msgs scroll" ref={box} onScroll={(e) => {
+        const el = e.currentTarget
+        near.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+        if (near.current && fresh) { setFresh(0); markChatRead(channelId) }
+      }}>
+        {REMOTE && more && <div style={{ textAlign: 'center' }}><button className="btn sm ghost" disabled={busy} onClick={older}>{busy ? 'Loading…' : 'Load older messages'}</button></div>}
         {msgs.length === 0 && <Empty icon={<MessageSquare size={28} />} title="No messages yet" />}
         {msgs.map((m, i) => {
           const day = dayLabel(m.at)
@@ -310,6 +369,7 @@ export function Conversation({ channelId, cid, head, locked, otherId = null }: {
         })}
         <div ref={end} />
       </div>
+      {fresh > 0 && <button className="btn sm primary new-pill" onClick={() => { end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); setFresh(0); markChatRead(channelId) }}><ArrowDown size={14} /> {fresh} new message{fresh > 1 ? 's' : ''}</button>}
       {locked ? (
         <div className="composer faint" style={{ justifyContent: 'center' }}><Lock size={15} /> {locked}</div>
       ) : <Composer channelId={channelId} cid={cid} otherId={otherId} />}
@@ -324,18 +384,18 @@ export function CChat() {
   const openChannel = useStore((s) => s.openChannel)
   const canManage = useStore((s) => can(s, s.communityId, s.meId, 'manage_channels'))
   const canAnnounce = useStore((s) => can(s, s.communityId, s.meId, 'post_announcements'))
-  const messages = useStore((s) => s.messages)
+  const unreadState = useStore(useShallow((s) => ({ unread: s.unread, lastRead: s.lastRead, messages: s.messages, meId: s.meId })))
   const domainId = useStore((s) => s.domainId)
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   if (!c) return null
   const text = c.channels.filter((x) => x.kind === 'text' && (!domainId || !x.domainId || x.domainId === domainId))
-  const ch = text.find((x) => x.id === channelId) ?? text.find((x) => domainId && x.domainId === domainId) ?? text[0]
+  const ch = text.find((x) => x.id === channelId) ?? text.find((x) => domainId && x.domainId === domainId) ?? text.find((x) => !x.headsOnly || canAnnounce) ?? text[0]
   const groups = [
     { key: 'all', label: c.kind === 'club' ? 'Whole club' : 'Everyone', color: '', list: text.filter((x) => !x.domainId) },
     ...c.domains.filter((d) => !domainId || d.id === domainId).map((d) => ({ key: d.id, label: d.name, color: d.color, list: text.filter((x) => x.domainId === d.id) })),
   ].filter((g) => g.list.length > 0)
-  const count = (id: ID) => messages.filter((m) => m.channelId === id).length
+  const count = (id: ID) => (id === ch?.id ? 0 : unreadFor(unreadState, id))
 
   return (
     <div className="page" style={{ height: '100%', gridTemplateRows: domainId ? 'auto minmax(0, 1fr)' : 'minmax(0, 1fr)', paddingBottom: 16 }}>
@@ -348,7 +408,7 @@ export function CChat() {
               {(groups.length > 1 || g.color) && <div className="chan-group">{g.color && <span className="dot" style={{ background: g.color, width: 8, height: 8 }} />}{g.label}</div>}
               {g.list.map((x) => (
                 <button key={x.id} className={'side-item' + (x.id === ch?.id ? ' on' : '')} onClick={() => openChannel(x.id)}>
-                  {x.headsOnly ? <Megaphone size={16} /> : <Hash size={16} />} <span className="clip">{x.name}</span><span className="n">{count(x.id) || ''}</span>
+                  {x.headsOnly ? <Megaphone size={16} /> : <Hash size={16} />} <span className="clip" style={{ fontWeight: count(x.id) ? 700 : undefined }}>{x.name}</span>{count(x.id) > 0 && <span className="unread-n" aria-label={`${count(x.id)} unread`}>{Math.min(count(x.id), 99)}</span>}
                 </button>
               ))}
             </div>

@@ -206,6 +206,7 @@ create table public.messages (
 );
 create index messages_channel_idx on public.messages (channel_id, created_at desc, id desc) where channel_id is not null;
 create index messages_dm_idx on public.messages (dm_a, dm_b, created_at desc, id desc) where dm_a is not null;
+create index messages_dm_b_idx on public.messages (dm_b, created_at desc) where dm_b is not null;
 create index messages_author_recent_idx on public.messages (author_id, created_at desc);
 
 create table public.message_reactions (

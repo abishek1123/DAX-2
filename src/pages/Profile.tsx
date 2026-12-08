@@ -1,4 +1,4 @@
-import { Save, ShieldCheck } from 'lucide-react'
+import { Download, FileText, Save, ShieldCheck, Sparkle, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { allInterests } from '../core/seed'
 import { useMe, useStore } from '../core/store'
@@ -6,7 +6,10 @@ import type { Privacy } from '../core/types'
 import { getStudentId, saveStudentId } from '../features/od/local'
 import { StudentIdCard } from '../features/od/StudentIdCard'
 import { NotificationSettings } from '../features/notify/NotificationSettings'
-import { Avatar, CBadge, toast } from '../shared/ui'
+import { Avatar, CBadge, Modal, toast } from '../shared/ui'
+import { usePrefs } from '../core/prefs'
+import { download } from '../core/util'
+import { PrivacyNotice } from '../shared/Privacy'
 
 const PRIVACY: { key: Privacy; label: string; hint: string }[] = [
   { key: 'heads', label: 'Heads only', hint: 'Only heads of communities you are in see your real name.' },
@@ -62,6 +65,7 @@ export function Profile() {
         </div>
         <div className="faint">Remember to press Save.</div>
       </section>
+      <MyData />
       <section className="card glass">
         <h3>Your member name in each community</h3>
         <p className="muted">People in a community see this name, not your nickname. Use something different in each one if you like.</p>
@@ -75,6 +79,53 @@ export function Profile() {
         </div>
       </section>
     </div>
+  )
+}
+
+/** Comfort setting, privacy notice, data export and account deletion (DPDP rights). */
+function MyData() {
+  const calm = usePrefs((p) => p.calm)
+  const { exportMyData, deleteMyAccount } = useStore.getState()
+  const [notice, setNotice] = useState(false)
+  const [del, setDel] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const doExport = async () => {
+    setBusy(true)
+    try { download(`dax-my-data-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await exportMyData(), null, 2), 'application/json'); toast('Your data is downloading') }
+    catch { toast('Could not export right now. Try again in a minute.', 'bad') }
+    finally { setBusy(false) }
+  }
+  const doDelete = async () => {
+    setBusy(true)
+    const r = await deleteMyAccount()
+    setBusy(false)
+    if (!r.ok) setErr(r.error)
+  }
+  return (
+    <section className="card glass" id="my-data">
+      <h3>Comfort and your data</h3>
+      <label className="row" style={{ gap: 10 }}>
+        <input type="checkbox" checked={calm} onChange={(e) => usePrefs.getState().setPref({ calm: e.target.checked })} style={{ width: 18, height: 18, accentColor: 'var(--accent)' }} />
+        <span><Sparkle size={14} /> Calm mode <span className="faint">· no cursor glow, quiet buddy, less motion</span></span>
+      </label>
+      <div className="row wrap">
+        <button className="btn" onClick={() => setNotice(true)}><FileText size={15} /> Privacy notice</button>
+        <button className="btn" onClick={doExport} disabled={busy} id="export-data"><Download size={15} /> Download my data</button>
+        <button className="btn danger" onClick={() => { setDel(true); setTyped(''); setErr('') }} id="delete-account"><Trash2 size={15} /> Delete my account</button>
+      </div>
+      {notice && <PrivacyNotice onClose={() => setNotice(false)} />}
+      {del && (
+        <Modal title="Delete your account?" onClose={() => setDel(false)} footer={<><button className="btn" onClick={() => setDel(false)}>Cancel</button>
+          <button className="btn danger" disabled={busy || typed !== 'DELETE'} onClick={doDelete} id="delete-go">Delete forever</button></>}>
+          <p className="muted">Your profile, memberships, friends, messages, posts and handed-in work are removed. Tasks, events and files you created stay with the club without your name. This can't be undone.</p>
+          <p className="muted">If you are the only head of a club, hand it to someone first.</p>
+          <label className="field"><span>Type DELETE to confirm</span><input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus /></label>
+          {err && <div className="err">{err}</div>}
+        </Modal>
+      )}
+    </section>
   )
 }
 

@@ -24,9 +24,11 @@ export async function localOdSheet(eventId: ID): Promise<OdSheet> {
   const c = s.communities.find((x) => x.id === e.communityId)!
   const ap = approvalOf(useAdvisors.getState(), c.id, e.id)
   if (ap.status === 'pending' || ap.status === 'rejected') throw new Error('The faculty advisor has to approve this event before its OD sheet can be made.')
-  const end = e.start + 3 * 3600_000
+  const end = e.end ?? e.start + 3 * 3600_000
   const ids = all()
-  const rows = e.going.map((u) => {
+  // people who checked in, once check-in was used; otherwise everyone who said they were going
+  const people = e.attended?.length ? e.attended : e.going
+  const rows = people.map((u) => {
     const p = s.users.find((x) => x.id === u)
     const m = s.memberships.find((x) => x.communityId === c.id && x.userId === u)
     const a = (m?.answers ?? {}) as Record<string, unknown>
