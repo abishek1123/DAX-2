@@ -1,9 +1,11 @@
-import { CalendarDays, Check, MapPin, Plus, Trash2, Users } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { CalendarDays, Check, FileCheck2, MapPin, Plus, Trash2, Users } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
 import { Name, UserAvatar } from '../app/common'
 import { can, useCommunity, useStore } from '../core/store'
 import type { ID } from '../core/types'
 import { addDays } from '../core/util'
+import { localOdSheet } from '../features/od/local'
+import { OdSheetModal } from '../features/od/OdSheetModal'
 import { Confirm, Empty, Modal, toast } from '../shared/ui'
 
 export function CEvents() {
@@ -15,6 +17,8 @@ export function CEvents() {
   const [making, setMaking] = useState(false)
   const [del, setDel] = useState<ID | null>(null)
   const [who, setWho] = useState<ID | null>(null)
+  const [od, setOd] = useState<ID | null>(null)
+  const odLoad = useCallback(() => localOdSheet(od!), [od])
   const [f, setF] = useState({ title: '', date: addDays(3), time: '18:00', place: '', description: '' })
   const [err, setErr] = useState('')
   const list = useMemo(() => events.filter((e) => e.communityId === c?.id).sort((a, b) => a.start - b.start), [events, c?.id])
@@ -57,6 +61,7 @@ export function CEvents() {
             <div className="avstack">{e.going.slice(0, 5).map((g) => <UserAvatar key={g} id={g} size={26} />)}</div>
             <span>{e.going.length} going</span>
           </button>
+          {canManage && e.start < Date.now() && <button className="btn sm" onClick={() => setOd(e.id)} id={`od-${e.id}`}><FileCheck2 size={14} /> OD sheet</button>}
           {e.start >= Date.now() && <button className={'btn sm' + (going ? '' : ' primary')} onClick={() => toggleGoing(e.id)} aria-pressed={going}>{going ? <><Check size={14} /> Going</> : 'I\'m going'}</button>}
         </div>
       </section>
@@ -107,6 +112,7 @@ export function CEvents() {
           </Modal>
         )
       })()}
+      {od && <OdSheetModal communityId={c.id} load={odLoad} onClose={() => setOd(null)} />}
       {del && <Confirm title="Cancel this event?" body="It is removed for everyone." action="Cancel event" danger onYes={() => { deleteEvent(del); toast('Event cancelled') }} onClose={() => setDel(null)} />}
     </div>
   )

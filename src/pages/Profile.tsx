@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react'
 import { allInterests } from '../core/seed'
 import { useMe, useStore } from '../core/store'
 import type { Privacy } from '../core/types'
+import { getStudentId, saveStudentId } from '../features/od/local'
+import { StudentIdCard } from '../features/od/StudentIdCard'
 import { Avatar, CBadge, toast } from '../shared/ui'
 
 const PRIVACY: { key: Privacy; label: string; hint: string }[] = [
@@ -46,6 +48,7 @@ export function Profile() {
         </div>
         {err && <div className="err">{err}</div>}
       </section>
+      <StudentIdCard value={getStudentId(me.id)} onSave={(v) => saveStudentId(me.id, v)} />
       <section className="card glass">
         <h3 className="row"><ShieldCheck size={18} /> Who can see your real name</h3>
         <div className="pick-grid">

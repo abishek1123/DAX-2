@@ -285,6 +285,7 @@ export function makeSeed(now = Date.now()): SeedState {
     ev('e3', 'photo', 'Sunday photo walk', at(4, 6), 'Katpadi station', ['meera', 'sara']),
     ev('e4', 'coders', 'Weekly contest', at(1, 23), 'Online', ['kabir', 'arjun']),
     ev('e5', 'riff', 'Open mic night', at(5, 19), 'Anna Auditorium foyer', ['ishita', 'vikram']),
+    ev('e6', 'robotics', 'Line follower workshop', at(-2, 16), 'SJT 101', ['aarav', 'diya', 'kabir', 'rohan', 'farhan'], 'Hands-on session for first years.'),
   ]
 
   const notices: Notice[] = [
