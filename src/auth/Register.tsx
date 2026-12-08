@@ -3,11 +3,14 @@ import { useState, type FormEvent } from 'react'
 import { useStore } from '../core/store'
 import { emailOk, nickOk } from '../core/util'
 import { PassInput } from '../shared/ui'
+import { PrivacyNotice } from '../shared/Privacy'
 import { AuthFrame } from './Login'
 
 export function Register() {
   const register = useStore((s) => s.register)
   const [f, setF] = useState({ name: '', nickname: '', email: '', pass: '', pass2: '' })
+  const [consent, setConsent] = useState(false)
+  const [notice, setNotice] = useState(false)
   const [touched, setTouched] = useState(false)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -19,6 +22,7 @@ export function Register() {
     email: !emailOk(f.email) ? 'Enter a valid email.' : '',
     pass: f.pass.length < 8 ? 'At least 8 characters.' : '',
     pass2: f.pass2 !== f.pass ? 'Passwords do not match.' : '',
+    consent: !consent ? 'Please agree to continue.' : '',
   }
   const bad = Object.values(problems).some(Boolean)
 
@@ -27,7 +31,7 @@ export function Register() {
     setTouched(true)
     if (bad) return
     setBusy(true)
-    const r = await register(f)
+    const r = await register({ ...f, consent })
     setBusy(false)
     if (!r.ok) setErr(r.error)
   }
@@ -61,10 +65,16 @@ export function Register() {
             <PassInput id="reg-pass2" value={f.pass2} onChange={set('pass2')} placeholder="Type it again" autoComplete="new-password" />
             {hint('pass2')}
           </div>
+          <label className="row" style={{ alignItems: 'flex-start', gap: 10 }}>
+            <input id="reg-consent" type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); setErr('') }} style={{ width: 18, height: 18, marginTop: 2, accentColor: 'var(--accent)' }} />
+            <span style={{ fontSize: 14 }}>I have read the <button type="button" className="linklike" onClick={() => setNotice(true)}>privacy notice</button> and agree to it. If I am under 18, my parent or guardian agrees too.</span>
+          </label>
+          {hint('consent')}
           {err && <div className="err" role="alert">{err}</div>}
           <button className="btn primary block" disabled={busy} type="submit">Submit <ArrowRight size={18} /></button>
           <button type="button" className="btn ghost" onClick={() => useStore.setState({ screen: 'login' })}><ArrowLeft size={16} /> I already have an account</button>
         </form>
+        {notice && <PrivacyNotice onClose={() => setNotice(false)} />}
     </AuthFrame>
   )
 }

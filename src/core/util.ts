@@ -1,4 +1,10 @@
-export const uid = (p = '') => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3)
+/** New ids are uuids, so the browser can create rows before the server sees them. The prefix is ignored. */
+export const uid = (_p = ''): string => {
+  try { return crypto.randomUUID() } catch {
+    // very old browsers / insecure context
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => { const r = (Math.random() * 16) | 0; return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16) })
+  }
+}
 
 export const initials = (s: string) =>
   s

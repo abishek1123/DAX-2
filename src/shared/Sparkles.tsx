@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { usePrefs } from '../core/prefs'
 
 /**
  * A soft gold glow that sits right behind the mouse arrow: a halo under the
@@ -21,6 +22,11 @@ const COLORS = {
 }
 
 export function Sparkles() {
+  const calm = usePrefs((p) => p.calm)
+  return calm ? null : <Glow />
+}
+
+function Glow() {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     let reduce = false

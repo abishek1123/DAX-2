@@ -5,6 +5,13 @@
 -- ---------------------------------------------------------------------------
 -- Small utilities
 -- ---------------------------------------------------------------------------
+create function private.uuid_or_null(t text) returns uuid language plpgsql immutable set search_path = '' as $$
+begin
+  return t::uuid;
+exception when others then
+  return null;
+end $$;
+
 create function private.me() returns uuid language sql stable set search_path = '' as $$
   select coalesce(auth.uid(), '00000000-0000-0000-0000-000000000000'::uuid)
 $$;
@@ -119,7 +126,7 @@ create function public.create_community(p jsonb) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := private.require_user();
-  cid uuid := gen_random_uuid();
+  cid uuid := coalesce(private.uuid_or_null(p ->> 'id'), gen_random_uuid());
   k text := coalesce(p ->> 'kind', 'club');
   nm text := btrim(p ->> 'name');
   made integer;
@@ -353,14 +360,13 @@ begin
   perform private.log(cid, 'set_role', target::text, jsonb_build_object('role', new_role));
 end $$;
 
-create function public.add_role(cid uuid, role_name text, role_color text) returns text
+create function public.add_role(cid uuid, role_name text, role_color text, role_id text default null) returns text
 language plpgsql security definer set search_path = '' as $$
-declare rid text; low smallint;
+declare rid text := coalesce(role_id, 'r' || substr(md5(gen_random_uuid()::text), 1, 8)); low smallint;
 begin
   perform private.require_user();
   if not private.has_perm(cid, 'manage_roles') then raise exception 'You cannot manage roles here.'; end if;
   if (select count(*) from public.roles where community_id = cid) >= 20 then raise exception 'A community can have 20 roles.'; end if;
-  rid := 'r' || substr(md5(gen_random_uuid()::text), 1, 8);
   select max(rank) into low from public.roles where community_id = cid;
   -- the new role sits just above the lowest one
   update public.roles set rank = rank + 1 where community_id = cid and rank >= low;
@@ -982,7 +988,7 @@ grant execute on function
   public.people(uuid[]), public.find_person(text), public.create_community(jsonb), public.community_preview(uuid),
   public.preview_invite(text), public.join_community(uuid, text, jsonb, text), public.decide_request(uuid, boolean, text),
   public.create_invite(uuid, integer, integer), public.leave_community(uuid), public.remove_member(uuid, uuid),
-  public.set_member_role(uuid, uuid, text), public.add_role(uuid, text, text), public.delete_role(uuid, text),
+  public.set_member_role(uuid, uuid, text), public.add_role(uuid, text, text, text), public.delete_role(uuid, text),
   public.add_folder(uuid, text), public.request_verification(uuid, text, text, text, text),
   public.review_verification(uuid, boolean, text), public.submit_task(uuid, text, jsonb),
   public.review_submission(uuid, boolean, text), public.delete_message(uuid), public.mark_chat_read(text),

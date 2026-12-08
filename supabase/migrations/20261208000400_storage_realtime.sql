@@ -14,13 +14,6 @@ values
   ('club-media', 'club-media', true, 5242880, array['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
-create function private.uuid_or_null(t text) returns uuid language plpgsql immutable set search_path = '' as $$
-begin
-  return t::uuid;
-exception when others then
-  return null;
-end $$;
-
 -- may the signed-in user read files under this path?
 create function private.can_read_file(path text) returns boolean
 language plpgsql stable security definer set search_path = '' as $$
@@ -45,7 +38,7 @@ begin
   return private.is_member(private.uuid_or_null(top));
 end $$;
 
-grant execute on function private.uuid_or_null(text), private.can_read_file(text), private.can_write_file(text) to authenticated;
+grant execute on function private.can_read_file(text), private.can_write_file(text) to authenticated;
 
 create policy "members read club files" on storage.objects for select to authenticated
   using (bucket_id = 'club-files' and private.can_read_file(name));

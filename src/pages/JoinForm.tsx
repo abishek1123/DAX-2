@@ -81,26 +81,32 @@ export function AnswerChips({ questions, answers }: { questions: JoinQuestion[];
 }
 
 /** Apply to (or join) a community: answer its questions, add a note, send. */
-export function JoinModal({ c, onClose }: { c: Community; onClose: () => void }) {
+export function JoinModal({ c, invite, onClose, onJoined }: { c: Community; invite?: string | null; onClose: () => void; onJoined?: () => void }) {
   const join = useStore((s) => s.joinCommunity)
   const qs = c.questions ?? []
+  const direct = c.joinPolicy === 'open' || !!invite
   const [a, setA] = useState<Answers>({})
   const [note, setNote] = useState('')
   const [err, setErr] = useState('')
-  const send = () => {
+  const [busy, setBusy] = useState(false)
+  const send = async () => {
     const problem = checkAnswers(qs, a)
     if (problem) { setErr(problem); document.querySelector('.qa-field .qa-req')?.closest('.modal-body')?.scrollTo?.({ top: 0 }); return }
-    const r = join(c.id, note, a)
-    if (r === 'incomplete') return setErr('Some answers are missing.')
-    toast(r === 'joined' ? `You joined ${c.name}` : `Sent to ${c.name}'s heads. You'll hear back here.`)
+    setBusy(true)
+    const r = await join(c.id, note, a, invite)
+    setBusy(false)
+    if (!r.ok) return setErr(r.error)
+    toast(r.status === 'requested' ? `Sent to ${c.name}'s heads. You'll hear back here.` : `You joined ${c.name}`)
     onClose()
+    if (r.status !== 'requested') onJoined?.()
   }
   return (
-    <Modal wide title={<span className="row"><ClipboardList size={18} /> {c.joinPolicy === 'open' ? 'Join' : 'Apply to'} {c.name}</span>} onClose={onClose}
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" id="join-send" onClick={send}>{c.joinPolicy === 'open' ? 'Join' : 'Send application'}</button></>}>
-      <p className="muted">{qs.length ? `${c.name} asks everyone a few questions. Your answers become your member profile here, and only people who approve members can see them.` : `Say a little about yourself.`}</p>
+    <Modal wide title={<span className="row"><ClipboardList size={18} /> {direct ? 'Join' : 'Apply to'} {c.name}</span>} onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" id="join-send" disabled={busy} onClick={send}>{direct ? 'Join' : 'Send application'}</button></>}>
+      {invite && <div className="okmsg">You have an invite, so you join straight away once you answer.</div>}
+      <p className="muted">{qs.length ? `${c.name} asks everyone a few questions. Your answers become your member profile here. Only you and the people who approve members can see them, and you can change them later. Skip anything optional you'd rather not share.` : `Say a little about yourself.`}</p>
       <AnswerForm questions={qs} value={a} onChange={(x) => { setA(x); setErr('') }} />
-      {c.joinPolicy !== 'open' && (
+      {!direct && (
         <label className="field"><span>Anything else for the heads? <span className="faint">(optional)</span></span>
           <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} style={{ minHeight: 60 }} id="join-note" />
         </label>
