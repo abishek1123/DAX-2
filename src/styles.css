@@ -880,3 +880,13 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .list-table th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); font-weight: 700; }
 .list-table tr:hover td { background: var(--glass-soft); }
 .list-table button.title { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); font-weight: 600; text-align: left; cursor: pointer; }
+.task-wrap { position: relative; display: grid; }
+.task-wrap .move-to { position: absolute; right: 8px; bottom: 8px; width: auto; min-width: 0; padding: 2px 8px; font-size: 12px; opacity: 0; transition: opacity .15s; }
+.task-wrap:hover .move-to, .task-wrap:focus-within .move-to { opacity: 1; }
+@media (hover: none) { .task-wrap .move-to { opacity: 1; } }
+.list-table tbody tr { cursor: pointer; }
+.list-table th .linklike.on { color: var(--accent); }
+.post.focused { box-shadow: 0 0 0 2px var(--accent), var(--shadow, none); }
+.card.focused { box-shadow: 0 0 0 2px var(--accent); }
+.checkin-input { font: 700 26px/1 ui-monospace, monospace; letter-spacing: .2em; text-align: center; text-transform: uppercase; }
+.qr-code { font-size: clamp(34px, 9vw, 72px); }

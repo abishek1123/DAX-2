@@ -390,7 +390,7 @@ export function CChat() {
   const [name, setName] = useState('')
   if (!c) return null
   const text = c.channels.filter((x) => x.kind === 'text' && (!domainId || !x.domainId || x.domainId === domainId))
-  const ch = text.find((x) => x.id === channelId) ?? text.find((x) => domainId && x.domainId === domainId) ?? text[0]
+  const ch = text.find((x) => x.id === channelId) ?? text.find((x) => domainId && x.domainId === domainId) ?? text.find((x) => !x.headsOnly || canAnnounce) ?? text[0]
   const groups = [
     { key: 'all', label: c.kind === 'club' ? 'Whole club' : 'Everyone', color: '', list: text.filter((x) => !x.domainId) },
     ...c.domains.filter((d) => !domainId || d.id === domainId).map((d) => ({ key: d.id, label: d.name, color: d.color, list: text.filter((x) => x.domainId === d.id) })),

@@ -365,8 +365,7 @@ export const useStore = create<Store>()(
           if (pass.length < 8) return { ok: false, error: 'Password needs at least 8 characters.' }
           if (!consent) return { ok: false, error: 'Please agree to the privacy notice to continue.' }
           if (REMOTE) {
-            const { data: taken } = await supabase.rpc('find_person', { nick: nickname })
-            if ((taken as unknown[] | null)?.length) return { ok: false, error: 'That nickname is taken.' }
+            // the server makes the nickname unique (adds digits if taken); people can change it on the next step
             const { data, error } = await supabase.auth.signUp({ email, password: pass, options: { data: { name, nickname, consent: true }, emailRedirectTo: location.origin } })
             if (error) return { ok: false, error: friendly(error) }
             if (!data.session) {
@@ -575,6 +574,20 @@ export const useStore = create<Store>()(
             const { data, error } = await supabase.rpc('join_community', { cid: id, note: note.trim().slice(0, 300), answers: a, invite: invite || null })
             if (error) return { ok: false, error: friendly(error) }
             const status = data as 'joined' | 'requested' | 'already'
+            if (status === 'joined' || status === 'already') {
+              const { subscribe, ingest } = await import('./sync')
+              const [{ data: mine }, { data: comm }] = await Promise.all([
+                supabase.from('memberships').select('*').eq('community_id', id).eq('user_id', meId),
+                supabase.from('communities').select('*').eq('id', id),
+              ])
+              set((s) => {
+                for (const r of comm ?? []) ingest(s, 'communities', r)
+                for (const r of mine ?? []) ingest(s, 'memberships', r)
+                s.joinRequests = s.joinRequests.filter((r) => !(r.communityId === id && r.userId === meId))
+              })
+              subscribe(id)
+              await loadCommunity(id, true)
+            }
             if (status === 'requested') {
               const { data: reqs } = await supabase.from('join_requests').select('*').eq('community_id', id).eq('user_id', meId)
               const { ingest } = await import('./sync')
@@ -1160,9 +1173,12 @@ export const useStore = create<Store>()(
             if (mine && (mine.ack || !ack)) return
             p.reads = (p.reads ?? []).filter((r) => r.userId !== meId)
             p.reads.push({ userId: meId, at: Date.now(), ack })
-            run(mine
-              ? supabase?.from('post_reads').update({ acknowledged: true }).eq('post_id', postId).eq('user_id', meId)
-              : supabase?.from('post_reads').insert({ post_id: postId, user_id: meId, community_id: p.communityId, acknowledged: ack }))
+            // insert-or-ignore first (a receipt may already exist from another tab), then confirm
+            const row = { post_id: postId, user_id: meId, community_id: p.communityId, acknowledged: false }
+            runAsync(async () => {
+              if (!mine) { const { error } = await supabase.from('post_reads').upsert(row, { onConflict: 'post_id,user_id', ignoreDuplicates: true }); if (error) throw error }
+              if (ack) { const { error } = await supabase.from('post_reads').update({ acknowledged: true }).eq('post_id', postId).eq('user_id', meId); if (error) throw error }
+            }, p.communityId)
           }),
 
         addDoc: (p) => {

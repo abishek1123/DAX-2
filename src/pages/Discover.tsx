@@ -204,7 +204,7 @@ function DiscoverList() {
       .sort((a, b) => score(b.tags) - score(a.tags) || (b.memberCount ?? 0) - (a.memberCount ?? 0) || a.name.localeCompare(b.name))
   }, [s.communities, s.memberships, meId, q, tag, kind, join, me])
 
-  const useCode = async () => {
+  const openCode = async () => {
     const r = await s.openInvite(code)
     if (!r.ok || !r.id) return toast(r.message, 'bad')
     setCode('')
@@ -227,7 +227,7 @@ function DiscoverList() {
         </button>
         <div style={{ marginLeft: 'auto' }}>
           {codeOpen ? (
-            <form className="row" onSubmit={(e) => { e.preventDefault(); void useCode() }}>
+            <form className="row" onSubmit={(e) => { e.preventDefault(); void openCode() }}>
               <input className="input sm" id="invite-code" autoFocus style={{ width: 150, textTransform: 'uppercase' }} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Invite code" aria-label="Invite code" maxLength={8} />
               <button className="btn sm" type="submit" disabled={!code.trim()}><KeyRound size={14} /> Open</button>
             </form>

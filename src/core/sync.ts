@@ -343,11 +343,12 @@ const loadedClubs = new Set<ID>()
 /** Load one club's working data the first time it is opened (and again after a reload request). */
 export async function loadCommunity(cid: ID, force = false) {
   if (!REMOTE || (!force && loadedClubs.has(cid))) return
+  if (booting) await booting // a deep link can arrive before my memberships are known
+  const st = useStore.getState()
+  if (!st.memberships.some((m) => m.communityId === cid && m.userId === st.meId)) return
+  if (!force && loadedClubs.has(cid)) return
   loadedClubs.add(cid)
   try {
-    const st = useStore.getState()
-    const isMember = st.memberships.some((m) => m.communityId === cid && m.userId === st.meId)
-    if (!isMember) return
     const since = new Date(Date.now() - 60 * 86400000).toISOString()
     const [comm, roles, chans, doms, members, posts, tasks, events, docs, verif] = await Promise.all([
       q<Row>(supabase.from('communities').select('*').eq('id', cid).single()),
@@ -439,12 +440,13 @@ export async function loadOlderPosts(cid: ID): Promise<boolean> {
   put('posts', rows)
   const ids = rows.map((r) => r.id)
   if (ids.length) {
-    const [l, c, v] = await Promise.all([
+    const [l, c, v, r] = await Promise.all([
       q(supabase.from('post_likes').select('*').in('post_id', ids)),
       q(supabase.from('post_comments').select('*').in('post_id', ids)),
       q(supabase.from('poll_votes').select('*').in('post_id', ids)),
+      q(supabase.from('post_reads').select('*').in('post_id', ids)),
     ])
-    put('post_likes', l); put('post_comments', c); put('poll_votes', v)
+    put('post_likes', l); put('post_comments', c); put('poll_votes', v); put('post_reads', r)
     await loadPeople(rows.map((r) => r.author_id))
   }
   return rows.length === 30
@@ -680,4 +682,25 @@ export const w = {
     if (t.assigneeIds.length) await must(supabase.from('task_assignees').insert(t.assigneeIds.map((u) => ({ task_id: t.id, user_id: u, community_id: t.communityId }))))
   }, t.communityId),
   iso,
+}
+
+/** dax team: verification requests (newest reviewed and every pending one), with their clubs. */
+export async function loadVerifications() {
+  if (!REMOTE) return
+  const rows = await q(supabase.from('community_verifications').select('*').order('requested_at', { ascending: false }).limit(200))
+  const ids = [...new Set(rows.map((r) => r.community_id as string))]
+  if (!ids.length) return
+  const comms = await q(supabase.from('communities').select('*').in('id', ids))
+  put('communities', comms)
+  put('community_verifications', rows)
+}
+
+/** Friends page: the latest direct messages, enough to list conversations. Full history loads per chat. */
+export async function loadRecentDMs() {
+  if (!REMOTE) return
+  const me = useStore.getState().meId
+  if (!me) return
+  const rows = await q(supabase.from('messages').select('*').is('channel_id', null).or(`dm_a.eq.${me},dm_b.eq.${me}`).order('created_at', { ascending: false }).limit(200))
+  put('messages', rows)
+  await loadPeople(rows.flatMap((r) => [r.dm_a, r.dm_b]))
 }

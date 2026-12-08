@@ -1,7 +1,8 @@
 import { ArrowLeft, Check, MessageSquare, UserMinus, UserPlus, Users, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { loadRecentDMs } from '../core/sync'
 import { Name, UserAvatar } from '../app/common'
-import { areFriends, dmKey, useStore } from '../core/store'
+import { areFriends, dmKey, unreadFor, useStore } from '../core/store'
 import type { ID, Message } from '../core/types'
 import { clock, timeAgo } from '../core/util'
 import { Confirm, Empty, toast } from '../shared/ui'
@@ -16,6 +17,7 @@ export function Friends() {
   const [view, setView] = useState<'chats' | 'people'>('chats')
   const [removing, setRemoving] = useState<ID | null>(null)
   const [peek, setPeek] = useState<{ id: ID; top: number; left: number } | null>(null)
+  useEffect(() => { loadRecentDMs().catch(() => {}) }, [])
 
   const friends = useMemo(() => s.friends.filter(([a, b]) => a === meId || b === meId).map(([a, b]) => (a === meId ? b : a)), [s.friends, meId])
   // only friends you actually talk to, most recent first (like a chat app)
@@ -55,7 +57,7 @@ export function Friends() {
                 onMouseLeave={() => setPeek(null)}>
                 <UserAvatar id={id} size={40} />
                 <span className="fi-text">
-                  <span className="fi-top"><strong className="clip"><Nick id={id} /></strong><span className="faint">{timeAgo(last.at)}</span></span>
+                  <span className="fi-top"><strong className="clip"><Nick id={id} /></strong>{activeOther !== id && unreadFor(s, dmKey(meId, id)) > 0 ? <span className="unread-n">{Math.min(unreadFor(s, dmKey(meId, id)), 99)}</span> : <span className="faint">{timeAgo(last.at)}</span>}</span>
                   <span className="fi-last clip">{last.authorId === meId ? 'You: ' : ''}{previewText(last)}</span>
                 </span>
               </button>

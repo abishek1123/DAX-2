@@ -97,3 +97,36 @@ export function inviteCode() {
   for (let i = 0; i < 6; i++) s += a[Math.floor(Math.random() * a.length)]
   return s
 }
+
+/** Save text as a file the browser downloads. */
+export function download(name: string, text: string, mime = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([text], { type: mime + ';charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url; a.download = name
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** CSV with a BOM so Excel opens it as UTF-8. Cells that look like formulas are escaped. */
+export function toCsv(rows: (string | number | null | undefined)[][]) {
+  const cell = (v: string | number | null | undefined) => {
+    let s = v == null ? '' : String(v)
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
+  }
+  return '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n')
+}
+
+/** A one-event calendar file (works with Google, Apple and Outlook calendars). */
+export function toIcs(e: { id: string; title: string; description: string; place: string; start: number; end?: number | null }) {
+  const stamp = (t: number) => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, (m) => '\\' + m)
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//dax//events//EN', 'BEGIN:VEVENT',
+    `UID:${e.id}@dax`, `DTSTAMP:${stamp(Date.now())}`, `DTSTART:${stamp(e.start)}`, `DTEND:${stamp(e.end ?? e.start + 2 * 3600e3)}`,
+    `SUMMARY:${esc(e.title)}`, `LOCATION:${esc(e.place)}`, `DESCRIPTION:${esc(e.description)}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+}
+
+/** Copy text; returns false when the browser refuses (no permission, insecure page). */
+export async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true } catch { return false }
+}

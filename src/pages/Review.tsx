@@ -1,5 +1,7 @@
 import { BadgeCheck, Check, ShieldCheck, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { REMOTE } from '../core/backend'
+import { loadVerifications } from '../core/sync'
 import { Name, UserAvatar, VerifyBadge } from '../app/common'
 import { useMe, useStore } from '../core/store'
 import type { Community } from '../core/types'
@@ -14,6 +16,7 @@ export function Review() {
   const review = useStore((s) => s.reviewVerification)
   const [rejecting, setRejecting] = useState<Community | null>(null)
   const [reason, setReason] = useState('')
+  useEffect(() => { if (me?.isAdmin) loadVerifications().catch(() => toast('Could not load the queue', 'bad')) }, [me?.isAdmin])
   const pending = useMemo(() => communities.filter((c) => c.verification.status === 'pending').sort((a, b) => (a.verification.requestedAt ?? 0) - (b.verification.requestedAt ?? 0)), [communities])
   const done = useMemo(() => communities.filter((c) => c.verification.status === 'verified' || c.verification.status === 'rejected').sort((a, b) => (b.verification.reviewedAt ?? 0) - (a.verification.reviewedAt ?? 0)), [communities])
   if (!me?.isAdmin) return <div className="page"><div className="glass"><Empty icon={<ShieldCheck size={28} />} title="Only the dax team can see this page" /></div></div>
@@ -28,7 +31,7 @@ export function Review() {
       <div className="cards">
         {pending.map((c) => {
           const heads = memberships.filter((m) => m.communityId === c.id && m.roleId === 'head')
-          const count = memberships.filter((m) => m.communityId === c.id).length
+          const count = REMOTE ? c.memberCount ?? 0 : memberships.filter((m) => m.communityId === c.id).length
           return (
             <section key={c.id} className="card glass">
               <div className="row" style={{ alignItems: 'flex-start' }}>

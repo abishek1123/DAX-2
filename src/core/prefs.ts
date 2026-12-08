@@ -12,7 +12,7 @@ interface Prefs {
   buddyPos: { x: number; y: number } | null
   greeted: string[] // accounts the buddy has already said hello to
   calm: boolean // no cursor glow; buddy stays tucked away on work screens
-  taskView: 'board' | 'wheel' // club Tasks: last view used (Board by default)
+  taskView: 'board' | 'wheel' | 'list' // club Tasks: last view used (Board by default)
   setPref: (p: Partial<Pick<Prefs, 'calm' | 'taskView' | 'greeted'>>) => void
   setBuddy: (p: Partial<{ buddy: string; buddyHidden: boolean; buddyPos: { x: number; y: number } | null }>) => void
   toggleSide: () => void
