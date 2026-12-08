@@ -4,6 +4,8 @@ import { Name, UserAvatar } from '../app/common'
 import { can, useCommunity, useStore } from '../core/store'
 import type { ID } from '../core/types'
 import { addDays } from '../core/util'
+import { ApprovalBadge } from '../features/advisor/ApprovalBadge'
+import { useApprovalOpen } from '../features/advisor/store'
 import { localOdSheet } from '../features/od/local'
 import { OdSheetModal } from '../features/od/OdSheetModal'
 import { Confirm, Empty, Modal, toast } from '../shared/ui'
@@ -41,6 +43,7 @@ export function CEvents() {
     const e = list.find((x) => x.id === id)!
     const d = new Date(e.start)
     const going = e.going.includes(meId)
+    const approval = useApprovalOpen(c.id, e.id)
     return (
       <section className="card glass">
         <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -55,13 +58,14 @@ export function CEvents() {
           </div>
           {canManage && <button className="icon-btn sm" onClick={() => setDel(e.id)} aria-label="Cancel event"><Trash2 size={15} /></button>}
         </div>
+        <ApprovalBadge cid={c.id} eventId={e.id} />
         {e.description && <p className="muted">{e.description}</p>}
         <div className="spread">
           <button className="going-btn" onClick={() => setWho(e.id)} aria-label={`See who is going to ${e.title}`} disabled={e.going.length === 0}>
             <div className="avstack">{e.going.slice(0, 5).map((g) => <UserAvatar key={g} id={g} size={26} />)}</div>
             <span>{e.going.length} going</span>
           </button>
-          {canManage && e.start < Date.now() && <button className="btn sm" onClick={() => setOd(e.id)} id={`od-${e.id}`}><FileCheck2 size={14} /> OD sheet</button>}
+          {canManage && e.start < Date.now() && approval.open && <button className="btn sm" onClick={() => setOd(e.id)} id={`od-${e.id}`}><FileCheck2 size={14} /> OD sheet</button>}
           {e.start >= Date.now() && <button className={'btn sm' + (going ? '' : ' primary')} onClick={() => toggleGoing(e.id)} aria-pressed={going}>{going ? <><Check size={14} /> Going</> : 'I\'m going'}</button>}
         </div>
       </section>

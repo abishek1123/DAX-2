@@ -61,7 +61,7 @@ create policy "organisers see od exports" on public.od_exports for select to aut
 -- Returns { event: {...}, club: {...}, rows: [...], missing: n }
 --   rows: attended people sorted by registration number; reg_no is '' when the person hasn't given one
 -- ---------------------------------------------------------------------------
-create function public.od_sheet(event uuid) returns jsonb
+create function private.od_sheet_base(event uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := private.require_user();
@@ -110,6 +110,10 @@ begin
     'generated_at', now()
   );
 end $$;
+
+create function public.od_sheet(event uuid) returns jsonb
+language sql security definer set search_path = '' as $$ select private.od_sheet_base(event) $$;
+revoke execute on function private.od_sheet_base(uuid) from public, anon;
 
 -- attended people who haven't given a registration number get a nudge (organisers press "Remind")
 create function public.od_remind_missing(event uuid) returns integer

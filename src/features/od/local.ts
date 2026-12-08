@@ -4,6 +4,7 @@
  */
 import { useStore } from '../../core/store'
 import type { ID } from '../../core/types'
+import { approvalOf, useAdvisors } from '../advisor/store'
 import { cleanRegNo, type OdSheet } from './sheet'
 
 export interface StudentId { reg_no: string; programme: string; year: number | null }
@@ -21,6 +22,8 @@ export async function localOdSheet(eventId: ID): Promise<OdSheet> {
   const e = s.events.find((x) => x.id === eventId)
   if (!e) throw new Error('Event not found.')
   const c = s.communities.find((x) => x.id === e.communityId)!
+  const ap = approvalOf(useAdvisors.getState(), c.id, e.id)
+  if (ap.status === 'pending' || ap.status === 'rejected') throw new Error('The faculty advisor has to approve this event before its OD sheet can be made.')
   const end = e.start + 3 * 3600_000
   const ids = all()
   const rows = e.going.map((u) => {
@@ -39,7 +42,8 @@ export async function localOdSheet(eventId: ID): Promise<OdSheet> {
     }
   }).sort((a, b) => (a.reg_no === '' ? 1 : 0) - (b.reg_no === '' ? 1 : 0) || a.reg_no.localeCompare(b.reg_no) || a.name.localeCompare(b.name))
   return {
-    event: { id: e.id, title: e.title, place: e.place, starts_at: new Date(e.start).toISOString(), ends_at: new Date(end).toISOString(), od_from: new Date(e.start).toISOString(), od_to: new Date(end).toISOString() },
+    event: { id: e.id, title: e.title, place: e.place, starts_at: new Date(e.start).toISOString(), ends_at: new Date(end).toISOString(), od_from: new Date(e.start).toISOString(), od_to: new Date(end).toISOString(),
+      ...(ap.decision ? { approved_by: ap.decision.by, approved_at: new Date(ap.decision.at).toISOString() } : {}) },
     club: { name: c.name, institution: c.verification?.institution ?? '', verified: c.verification?.status === 'verified' },
     rows,
     missing: rows.filter((r) => !r.reg_no).length,

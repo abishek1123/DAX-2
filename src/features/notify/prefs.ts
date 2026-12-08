@@ -24,7 +24,7 @@ export const GROUPS: { key: EmailGroup; label: string; hint: string }[] = [
 
 /** Same grouping as private.email_group() in the database. */
 export function groupOf(kind: string): EmailGroup | null {
-  if (['join_request', 'accepted', 'declined', 'submission', 'changes', 'role', 'od'].includes(kind)) return 'approvals'
+  if (['join_request', 'accepted', 'declined', 'submission', 'changes', 'role', 'od', 'approval_request', 'advisor_joined'].includes(kind)) return 'approvals'
   if (['mention', 'dm'].includes(kind)) return 'mentions'
   if (['assigned', 'deadline'].includes(kind)) return 'deadlines'
   return null

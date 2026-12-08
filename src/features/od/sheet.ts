@@ -14,7 +14,7 @@ export interface OdRow {
 }
 
 export interface OdSheet {
-  event: { id: string; title: string; place: string; starts_at: string; ends_at: string | null; od_from: string; od_to: string }
+  event: { id: string; title: string; place: string; starts_at: string; ends_at: string | null; od_from: string; od_to: string; approved_by?: string; approved_at?: string }
   club: { name: string; institution: string; verified: boolean }
   rows: OdRow[]
   missing: number
@@ -110,6 +110,7 @@ tr { page-break-inside: avoid; }
 <div><b>OD window</b> ${esc(odWindow(s.event.od_from, s.event.od_to))}</div>
 <div><b>Students</b> ${rows.length}</div>
 <div><b>Generated</b> ${esc(odDate(s.generated_at))} ${esc(odTime(s.generated_at))}</div>
+${s.event.approved_by ? `<div style="grid-column:1/-1"><b>Approved</b> by ${esc(s.event.approved_by)} (faculty advisor)${s.event.approved_at ? ` on ${esc(odDate(s.event.approved_at))}` : ''}</div>` : ''}
 </div>
 <table><thead><tr><th>S.No</th><th>Reg. No</th><th>Name</th><th>Programme</th><th>Year</th><th>Student signature</th></tr></thead>
 <tbody>${body || '<tr><td colspan="6" style="text-align:center">No one has checked in yet.</td></tr>'}</tbody></table>

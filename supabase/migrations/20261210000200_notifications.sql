@@ -10,7 +10,7 @@
 -- groups of notification kinds people can switch on or off for email
 create function private.email_group(kind text) returns text language sql immutable set search_path = '' as $$
   select case
-    when kind in ('join_request', 'accepted', 'declined', 'submission', 'changes', 'role', 'od') then 'approvals'
+    when kind in ('join_request', 'accepted', 'declined', 'submission', 'changes', 'role', 'od', 'approval_request', 'advisor_joined') then 'approvals'
     when kind in ('mention', 'dm') then 'mentions'
     when kind in ('assigned', 'deadline') then 'deadlines'
     else null   -- comments, friend requests etc. stay in-app
