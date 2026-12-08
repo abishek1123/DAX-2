@@ -886,3 +886,7 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 [data-mode="dark"] .tag.approval.pending { color: #f2c14e; }
 .tag.approval.ok { background: color-mix(in srgb, #2f9e6e 18%, transparent); color: #2f9e6e; }
 .tag.approval.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- budget ---------- */
+.budget-card { display: grid; gap: 10px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.budget-card .progress { height: 8px; }

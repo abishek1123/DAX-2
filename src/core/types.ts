@@ -274,6 +274,7 @@ export type View =
   | 'c:calls'
   | 'c:docs'
   | 'c:events'
+  | 'c:budget'
   | 'c:members'
   | 'c:settings'
 

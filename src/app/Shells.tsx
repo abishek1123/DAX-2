@@ -9,6 +9,7 @@ import { CAbout } from '../pages/CAbout'
 import { CCalls } from '../pages/CCalls'
 import { CDocs } from '../pages/CDocs'
 import { CEvents } from '../pages/CEvents'
+import { CBudget } from '../features/budget/CBudget'
 import { CChat } from '../pages/Chat'
 import { CMembers } from '../pages/CMembers'
 import { CSettings } from '../pages/CSettings'
@@ -38,7 +39,7 @@ function CPosts() {
 const PAGES: Record<View, () => React.ReactElement | null> = {
   home: Home, mytasks: MyTasks, friends: Friends, discover: Discover, profile: Profile, review: Review,
   'c:about': CAbout, 'c:tasks': CTasks, 'c:chat': CChat, 'c:posts': CPosts, 'c:calls': CCalls,
-  'c:docs': CDocs, 'c:events': CEvents, 'c:members': CMembers, 'c:settings': CSettings,
+  'c:docs': CDocs, 'c:events': CEvents, 'c:budget': CBudget, 'c:members': CMembers, 'c:settings': CSettings,
 }
 
 function Content() {
