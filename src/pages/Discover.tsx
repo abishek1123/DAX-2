@@ -9,6 +9,7 @@ import { useMe, useStore } from '../core/store'
 import type { CommunityKind, JoinPolicy } from '../core/types'
 import { CBadge, Empty, Modal, toast } from '../shared/ui'
 import { JoinModal } from './JoinForm'
+import { ClubDrives, RecruitStrip } from '../features/recruit/Applicant'
 
 const COLORS = ['#4f8cff', '#ff7a59', '#a78bfa', '#22c55e', '#f5b544', '#14b8a6', '#f472b6', '#ef4444']
 
@@ -144,6 +145,7 @@ function ClubPreview({ cid, invite }: { cid: string; invite: string | null }) {
         <p className="muted" style={{ margin: 0 }}>{c.description || c.tagline}</p>
         <div className="chips">{c.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
       </section>
+      {!joined && <ClubDrives cid={c.id} />}
       <div className="cards">
         <section className="card glass"><h3>Who runs it</h3>
           {data?.heads.length ? data.heads.map((h) => <div key={h.id} className="row"><UserAvatar id={h.id} size={26} /><span>{h.name}</span><span className="faint">{h.role}</span></div>) : <div className="faint">Not shown yet.</div>}
@@ -217,6 +219,7 @@ function DiscoverList() {
       <div className="page-head">
         <div><h1>Discover</h1></div>
       </div>
+      <RecruitStrip />
       <div className="row wrap" style={{ position: 'relative' }}>
         <div className="search" style={{ display: 'block', width: 'min(360px, 100%)' }}>
           <Search size={17} />

@@ -302,6 +302,7 @@ export type View =
   | 'c:docs'
   | 'c:events'
   | 'c:budget'
+  | 'c:recruit'
   | 'c:members'
   | 'c:settings'
 

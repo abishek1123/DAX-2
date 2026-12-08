@@ -1,6 +1,6 @@
 import {
   BadgeCheck, Bell, Clock, ShieldCheck, CalendarDays, CheckSquare, Compass, FileText, Home, Info, LayoutGrid, LogOut, MessageSquare, Mic, MicOff, Moon, Newspaper,
-  PhoneOff, Search, Settings2, Sparkle, Sun, User as UserIcon, UserPlus, Users, Wallet,
+  PhoneOff, Search, Settings2, Sparkle, Sun, User as UserIcon, UserPlus, Users, Wallet, Megaphone,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { REMOTE } from '../core/backend'
@@ -29,6 +29,7 @@ export const COMMUNITY_NAV: NavItem[] = [
   { view: 'c:docs', label: 'Documents', icon: <FileText size={18} />, hint: 'Shared files and notes' },
   { view: 'c:events', label: 'Events', icon: <CalendarDays size={18} />, hint: 'Meetups and RSVPs' },
   { view: 'c:budget', label: 'Budget', icon: <Wallet size={18} />, hint: 'Money in and out, sponsors and expense claims' },
+  { view: 'c:recruit', label: 'Recruitment', icon: <Megaphone size={18} />, hint: 'Application forms, interviews and results' },
   { view: 'c:members', label: 'Members', icon: <Users size={18} />, hint: 'People, roles and join requests' },
   { view: 'c:settings', label: 'Settings', icon: <Settings2 size={18} />, hint: 'Roles, permissions, channels and settings' },
 ]

@@ -10,6 +10,7 @@ import { CAbout } from '../pages/CAbout'
 import { CDocs } from '../pages/CDocs'
 import { CEvents } from '../pages/CEvents'
 import { CBudget } from '../features/budget/CBudget'
+import { CRecruit } from '../features/recruit/CRecruit'
 import { CChat } from '../pages/Chat'
 import { CMembers } from '../pages/CMembers'
 import { CSettings } from '../pages/CSettings'
@@ -40,7 +41,7 @@ const PAGES: Record<View, () => React.ReactElement | null> = {
   home: Home, mytasks: MyTasks, friends: Friends, discover: Discover, profile: Profile, review: Review,
   // calls stay hidden until real voice exists (old links land on the overview)
   'c:about': CAbout, 'c:tasks': CTasks, 'c:chat': CChat, 'c:posts': CPosts, 'c:calls': CAbout,
-  'c:docs': CDocs, 'c:events': CEvents, 'c:budget': CBudget, 'c:members': CMembers, 'c:settings': CSettings,
+  'c:docs': CDocs, 'c:events': CEvents, 'c:budget': CBudget, 'c:recruit': CRecruit, 'c:members': CMembers, 'c:settings': CSettings,
 }
 
 function Content() {

@@ -23,3 +23,5 @@ select cron.schedule('dax-send-emails', '*/5 * * * *', $$
 $$);
 -- keep the outbox small: drop sent/failed rows after 30 days
 select cron.schedule('dax-outbox-cleanup', '0 3 * * *', $$ delete from public.email_outbox where status in ('sent', 'failed', 'skipped') and created_at < now() - interval '30 days' $$);
+-- recruitment drives: close the ones past their closing date, every 15 minutes
+select cron.schedule('dax-close-drives', '*/15 * * * *', $$ select public.close_due_drives() $$);
