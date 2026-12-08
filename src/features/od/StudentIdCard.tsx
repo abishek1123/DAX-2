@@ -24,7 +24,7 @@ export function StudentIdCard({ value, onSave }: { value: StudentId | null; onSa
         <label className="field"><span>Registration number</span><input className="input" value={f.reg_no} maxLength={20} onChange={(e) => { setF({ ...f, reg_no: e.target.value.toUpperCase() }); setErr('') }} placeholder="22BEC1234" /></label>
         <label className="field"><span>Programme</span><input className="input" value={f.programme} maxLength={60} onChange={(e) => setF({ ...f, programme: e.target.value })} placeholder="B.Tech ECE" /></label>
         <label className="field"><span>Year</span>
-          <Select value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })} aria-label="Year">
+          <Select className="input" value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })} aria-label="Year">
             <option value="">-</option>{[1, 2, 3, 4, 5, 6].map((y) => <option key={y} value={String(y)}>{y}</option>)}
           </Select>
         </label>

@@ -1,4 +1,5 @@
 import { Layers, Menu, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react'
+import { AssistantButton } from '../features/ai/AssistantButton'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePrefs } from '../core/prefs'
 import { wallpaperCss } from '../shared/wallpaper'
@@ -106,6 +107,7 @@ export function Shell() {
         <div className="grow" />
         <CallPill />
         <GlobalSearch />
+        <AssistantButton />
         <ModeToggle />
         <Notifications />
         <ProfileMenu />

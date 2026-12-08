@@ -872,3 +872,10 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .notify-groups { display: grid; gap: 8px; }
 .notify-check { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); cursor: pointer; }
 .notify-check input { margin-top: 4px; accent-color: var(--accent); width: 16px; height: 16px; }
+
+/* ---------- assistant ---------- */
+.ai-out { padding: 12px 14px; white-space: pre-wrap; line-height: 1.5; }
+.ai-out ul { margin: 4px 0 10px; padding-left: 18px; white-space: normal; }
+.ai-thinking { animation: ai-pulse 1.2s ease-in-out infinite; }
+@keyframes ai-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .ai-thinking { animation: none; } }
