@@ -300,7 +300,13 @@ export function bootstrap() {
 async function doBootstrap() {
   const me = (await supabase.auth.getUser()).data.user
   if (!me) return
-  const profile = await q<Row>(supabase.from('profiles').select('*').eq('id', me.id).single())
+  let profile = await q<Row | null>(supabase.from('profiles').select('*').eq('id', me.id).maybeSingle())
+  if (!profile) {
+    // an account made before the database was set up has no profile yet: create it, then read it
+    await q(supabase.rpc('ensure_profile'))
+    profile = await q<Row | null>(supabase.from('profiles').select('*').eq('id', me.id).maybeSingle())
+    if (!profile) throw new Error('Your profile could not be created. Try signing in again in a minute.')
+  }
   set((s) => {
     ingest(s, 'profiles', profile)
     const u = s.users.find((x) => x.id === me.id)!
@@ -351,7 +357,7 @@ export async function loadCommunity(cid: ID, force = false) {
   try {
     const since = new Date(Date.now() - 60 * 86400000).toISOString()
     const [comm, roles, chans, doms, members, posts, tasks, events, docs, verif] = await Promise.all([
-      q<Row>(supabase.from('communities').select('*').eq('id', cid).single()),
+      q<Row | null>(supabase.from('communities').select('*').eq('id', cid).maybeSingle()),
       q(supabase.from('roles').select('*').eq('community_id', cid)),
       q(supabase.from('channels').select('*').eq('community_id', cid).order('position')),
       q(supabase.from('domains').select('*').eq('community_id', cid)),
@@ -370,7 +376,7 @@ export async function loadCommunity(cid: ID, force = false) {
       s.tasks = s.tasks.filter((t) => t.communityId !== cid || t.assigneeIds.includes(s.meId!))
       s.posts = s.posts.filter((p) => p.communityId !== cid)
       s.docs = s.docs.filter((d) => d.communityId !== cid)
-      ingest(s, 'communities', comm)
+      if (comm) ingest(s, 'communities', comm)
       for (const [t, rows] of [['roles', roles], ['channels', chans], ['domains', doms], ['memberships', members], ['posts', posts], ['tasks', tasks], ['events', events], ['docs', docs], ['community_verifications', verif]] as const) for (const r of rows) ingest(s, t, r)
     })
     const pids = posts.map((p) => p.id), tids = tasks.map((t) => t.id), eids = events.map((e) => e.id)
@@ -505,7 +511,7 @@ function onChange(msg: { event?: string; payload?: Row }) {
   }
   if (table === 'memberships' && op === 'INSERT' && r.user_id === st.meId) {
     // I just got in somewhere: load it and listen to it
-    void supabase.from('communities').select('*').eq('id', r.community_id).single().then(({ data }) => { if (data) put('communities', [data]) })
+    void supabase.from('communities').select('*').eq('id', r.community_id).maybeSingle().then(({ data }) => { if (data) put('communities', [data]) })
     subscribe(r.community_id)
     loadedClubs.delete(r.community_id)
     void loadCommunity(r.community_id)
