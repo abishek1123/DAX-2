@@ -224,3 +224,21 @@ describe('your data', () => {
     expect(left).toHaveLength(0)
   })
 })
+
+describe('missing profile', () => {
+  it('ensure_profile recreates a profile for an account that has none', async () => {
+    const u = await user('heal')
+    // simulate an account made before the schema existed
+    const { execSync } = await import('node:child_process')
+    execSync(`docker exec supabase_db_dax-2 psql -U postgres -qc "delete from public.profiles where id = '${u.id}'"`)
+    expect(ok(await u.c.from('profiles').select('id').eq('id', u.id).maybeSingle())).toBeNull()
+    ok(await u.c.rpc('ensure_profile'))
+    ok(await u.c.rpc('ensure_profile')) // twice is harmless
+    const p = ok(await u.c.from('profiles').select('id, nickname').eq('id', u.id).single()) as { nickname: string }
+    expect(p.nickname.length).toBeGreaterThanOrEqual(3)
+  })
+  it('anonymous callers cannot use it', async () => {
+    const anon = createClient(URL, KEY, { auth: { persistSession: false } })
+    expect(errOf(await anon.rpc('ensure_profile'))).not.toBe('')
+  })
+})

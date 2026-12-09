@@ -478,7 +478,7 @@ export const useStore = create<Store>()(
             if (error) { toast(friendly(error), 'bad'); return null }
             // the new membership arrives live too; load straight away so the page can open
             const { data } = await supabase.from('memberships').select('*').eq('community_id', id).eq('user_id', me()!)
-            const { data: c } = await supabase.from('communities').select('*').eq('id', id).single()
+            const { data: c } = await supabase.from('communities').select('*').eq('id', id).maybeSingle()
             const { ingest } = await import('./sync')
             set((s) => { if (c) ingest(s, 'communities', c); for (const r of data ?? []) ingest(s, 'memberships', r) })
             const { subscribe } = await import('./sync')
