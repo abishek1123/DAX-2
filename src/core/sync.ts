@@ -284,6 +284,13 @@ async function q<T = Row[]>(p: PromiseLike<{ data: T | null; error: unknown }>):
   return (data ?? ([] as unknown as T)) as T
 }
 
+/** One row or null (q() turns a missing result into [], which is wrong for single rows). */
+async function q1(p: PromiseLike<{ data: Row | null; error: unknown }>): Promise<Row | null> {
+  const { data, error } = await p
+  if (error) throw error
+  return data ?? null
+}
+
 /** Load public cards for people we don't have yet. */
 export async function loadPeople(ids: ID[]) {
   const have = new Set(useStore.getState().users.map((u) => u.id))
@@ -300,17 +307,18 @@ export function bootstrap() {
 async function doBootstrap() {
   const me = (await supabase.auth.getUser()).data.user
   if (!me) return
-  let profile = await q<Row | null>(supabase.from('profiles').select('*').eq('id', me.id).maybeSingle())
+  let profile = await q1(supabase.from('profiles').select('*').eq('id', me.id).maybeSingle())
   if (!profile) {
     // an account made before the database was set up has no profile yet: create it, then read it
-    await q(supabase.rpc('ensure_profile'))
-    profile = await q<Row | null>(supabase.from('profiles').select('*').eq('id', me.id).maybeSingle())
+    const { error } = await supabase.rpc('ensure_profile')
+    if (error) throw new Error('Your account has no profile and the database is missing the repair step. Run dax-fix-profiles.sql in the Supabase SQL Editor, then sign in again.')
+    profile = await q1(supabase.from('profiles').select('*').eq('id', me.id).maybeSingle())
     if (!profile) throw new Error('Your profile could not be created. Try signing in again in a minute.')
   }
   set((s) => {
     ingest(s, 'profiles', profile)
-    const u = s.users.find((x) => x.id === me.id)!
-    u.email = me.email ?? ''
+    const u = s.users.find((x) => x.id === me.id)
+    if (u) u.email = me.email ?? ''
     s.meId = me.id
     s.screen = profile.onboarded ? 'app' : 'onboarding'
   })
@@ -357,7 +365,7 @@ export async function loadCommunity(cid: ID, force = false) {
   try {
     const since = new Date(Date.now() - 60 * 86400000).toISOString()
     const [comm, roles, chans, doms, members, posts, tasks, events, docs, verif] = await Promise.all([
-      q<Row | null>(supabase.from('communities').select('*').eq('id', cid).maybeSingle()),
+      q1(supabase.from('communities').select('*').eq('id', cid).maybeSingle()),
       q(supabase.from('roles').select('*').eq('community_id', cid)),
       q(supabase.from('channels').select('*').eq('community_id', cid).order('position')),
       q(supabase.from('domains').select('*').eq('community_id', cid)),
