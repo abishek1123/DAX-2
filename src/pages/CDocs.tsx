@@ -5,8 +5,11 @@ import { can, useCommunity, useStore } from '../core/store'
 import type { Doc, ID } from '../core/types'
 import { fmtSize, timeAgo } from '../core/util'
 import { Confirm, Empty, Modal, toast } from '../shared/ui'
+import { REMOTE } from '../core/backend'
+import { useFileUrl } from '../shared/files'
 
-const MAX = 700 * 1024 // files live in the browser for now, so keep them small
+// files go to storage with the backend (10 MB); the offline demo keeps them in the browser, so smaller
+const MAX = REMOTE ? 10 * 1024 * 1024 : 700 * 1024
 
 const iconFor = (d: Doc) => d.kind === 'note' ? <FileText size={18} /> : d.kind === 'link' ? <Link2 size={18} /> : d.mime.startsWith('image/') ? <FileImage size={18} /> : <File size={18} />
 
@@ -16,6 +19,7 @@ function DocView({ id, onClose }: { id: ID; onClose: () => void }) {
   const [text, setText] = useState(d?.content ?? '')
   const [name, setName] = useState(d?.name ?? '')
   const [confirm, setConfirm] = useState(false)
+  const url = useFileUrl(d?.kind === 'file' ? d.content : undefined, d?.name)
   if (!d) return null
   const editable = d.kind === 'note' && (d.uploadedBy === s.meId || can(s, d.communityId, s.meId, 'manage_docs'))
   const canDelete = d.uploadedBy === s.meId || can(s, d.communityId, s.meId, 'manage_docs')
@@ -24,7 +28,7 @@ function DocView({ id, onClose }: { id: ID; onClose: () => void }) {
     <Modal wide title={editable ? <input className="input sm" value={name} onChange={(e) => setName(e.target.value)} aria-label="Document name" style={{ width: 'min(420px, 60vw)' }} /> : d.name} onClose={onClose}
       footer={<>
         {canDelete && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => setConfirm(true)}><Trash2 size={16} /> Delete</button>}
-        {d.kind === 'file' && <a className="btn" href={d.content} download={d.name}>Download</a>}
+        {d.kind === 'file' && <a className="btn" href={url ?? undefined} download={d.name} target="_blank" rel="noreferrer">Download</a>}
         {d.kind === 'link' && <a className="btn" href={d.content} target="_blank" rel="noreferrer">Open link</a>}
         {editable ? <button className="btn primary" disabled={!dirty} onClick={() => { s.updateNote(d.id, text, name); toast('Saved'); onClose() }}>Save</button> : <button className="btn primary" onClick={onClose}>Close</button>}
       </>}>
@@ -33,8 +37,8 @@ function DocView({ id, onClose }: { id: ID; onClose: () => void }) {
         ? <textarea className="textarea" style={{ minHeight: 300, fontSize: 15 }} value={text} onChange={(e) => setText(e.target.value)} aria-label="Note text" />
         : <div style={{ whiteSpace: 'pre-wrap' }}>{d.content}</div>)}
       {d.kind === 'link' && <div style={{ overflowWrap: 'anywhere' }}>{d.content}</div>}
-      {d.kind === 'file' && (d.mime.startsWith('image/') && d.content
-        ? <img src={d.content} alt={d.name} style={{ maxWidth: '100%', borderRadius: 12 }} />
+      {d.kind === 'file' && (d.mime.startsWith('image/') && url
+        ? <img src={url} alt={d.name} style={{ maxWidth: '100%', borderRadius: 12 }} />
         : d.mime.startsWith('text/') && d.content.startsWith('data:')
           ? <pre className="scroll" style={{ whiteSpace: 'pre-wrap', maxHeight: 360 }}>{decodeText(d.content)}</pre>
           : <div className="glass-soft" style={{ padding: 20, textAlign: 'center' }}>No preview for this type. Use Download.</div>)}
@@ -69,7 +73,7 @@ export function CDocs() {
   const upload = (files: FileList | null) => {
     if (!files) return
     for (const file of Array.from(files)) {
-      if (file.size > MAX) { toast(`${file.name} is over ${fmtSize(MAX)}. Big files come with the backend.`, 'bad'); continue }
+      if (file.size > MAX) { toast(`${file.name} is over ${fmtSize(MAX)}.`, 'bad'); continue }
       const r = new FileReader()
       r.onload = () => { addDoc({ communityId: c.id, domainId, name: file.name, folder: target, kind: 'file', mime: file.type || 'application/octet-stream', size: file.size, content: String(r.result) }); toast(`Uploaded ${file.name}`) }
       r.onerror = () => toast(`Could not read ${file.name}`, 'bad')

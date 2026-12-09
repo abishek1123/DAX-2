@@ -86,6 +86,7 @@ export function Buddy() {
   const buddy = (raw in BUDDY_ART ? raw : 'pip') as BuddyId
   const greeted = useRef(false)
   const hidden = usePrefs((p) => p.buddyHidden)
+  const calm = usePrefs((p) => p.calm)
   const saved = usePrefs((p) => p.buddyPos)
   const setBuddy = usePrefs((p) => p.setBuddy)
   const go = useStore((s) => s.go)
@@ -136,11 +137,21 @@ export function Buddy() {
   // a hello shortly after you arrive, then a witty line now and then
   useEffect(() => {
     if (hidden) return
-    const hi = greeted.current ? 0 : window.setTimeout(() => { greeted.current = true; react('wave', 1400); say({ text: `Hi, I'm ${BUDDIES.find((b) => b.id === buddy)?.name}. Click me for what's next, drag me anywhere.` }, 6500) }, 1800)
+    // hello once per account, not on every visit
+    const meId = useStore.getState().meId ?? ''
+    const already = greeted.current || usePrefs.getState().greeted.includes(meId)
+    const hi = already ? 0 : window.setTimeout(() => {
+      greeted.current = true
+      usePrefs.getState().setPref({ greeted: [...usePrefs.getState().greeted, meId].slice(-20) })
+      react('wave', 1400); say({ text: `Hi, I'm ${BUDDIES.find((b) => b.id === buddy)?.name}. Click me for what's next, drag me anywhere.` }, 6500)
+    }, 1800)
     let t = 0
     const loop = () => {
       t = window.setTimeout(() => {
-        if (document.visibilityState === 'visible' && !drag.current) { react('hop'); say({ text: pick(buddy === 'momo' ? [...WITTY, ...PANDA] : WITTY) }, 6500) }
+        // quiet while people work: no jokes in chat or on task screens, or in calm mode
+        const v = useStore.getState().view
+        const busy = usePrefs.getState().calm || ['c:chat', 'c:tasks', 'mytasks', 'friends', 'c:docs'].includes(v)
+        if (document.visibilityState === 'visible' && !drag.current && !busy) { react('hop'); say({ text: pick(buddy === 'momo' ? [...WITTY, ...PANDA] : WITTY) }, 6500) }
         loop()
       }, 55000 + Math.random() * 50000)
     }
@@ -151,7 +162,7 @@ export function Buddy() {
   posRef.current = pos
   busyRef.current = !!line || picker
   useEffect(() => {
-    if (hidden) return
+    if (hidden || calm) return
     let reduce = false
     try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch { /* ignore */ }
     if (reduce) return
@@ -197,7 +208,7 @@ export function Buddy() {
       if (Math.random() < 0.18) window.setTimeout(() => say({ text: pick(['Just stretching my legs.', 'Anyone here? Hello?', 'Exploring the tabs. Big place.', 'I will be back before you notice.']) }, 3200), ms)
     }, 700)
     return () => { window.clearInterval(iv); window.clearTimeout(stepT); evs.forEach((e) => window.removeEventListener(e, wake)) }
-  }, [hidden, say])
+  }, [hidden, calm, say])
 
   // eyes follow the mouse
   useEffect(() => {

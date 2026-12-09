@@ -8,9 +8,14 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "build:single": "tsc -b && vite build --mode single"
+    "build:single": "tsc -b && vite build --mode single",
+    "test": "vitest run --exclude tests/backend.test.ts",
+    "test:db": "vitest run tests/backend.test.ts",
+    "db:start": "supabase start -x studio,imgproxy,logflare,vector,supavisor,edge-runtime,postgres-meta",
+    "db:reset": "supabase db reset"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "immer": "^11.2.14",
     "lucide-react": "^1.85.0",
     "react": "^19.3.1",
@@ -23,8 +28,10 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "oxlint": "^1.94.0",
+    "supabase": "^3.5.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
-    "vite-plugin-singlefile": "^2.3.4"
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
   }
 }
