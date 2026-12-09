@@ -25,3 +25,5 @@ $$);
 select cron.schedule('dax-outbox-cleanup', '0 3 * * *', $$ delete from public.email_outbox where status in ('sent', 'failed', 'skipped') and created_at < now() - interval '30 days' $$);
 -- recruitment drives: close the ones past their closing date, every 15 minutes
 select cron.schedule('dax-close-drives', '*/15 * * * *', $$ select public.close_due_drives() $$);
+-- voice calls: close call log rows left open by a crashed tab
+select cron.schedule('dax-close-calls', '20 * * * *', $$ select public.close_stale_calls() $$);

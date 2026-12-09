@@ -974,3 +974,11 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .setlist-table td:first-child { width: 28px; }
 @media (prefers-reduced-motion: reduce) { .g-tile:hover .g-img img { transform: none; } }
 .icon-btn.like, .icon-btn.like.on, .icon-btn.like[aria-pressed="true"] { background: transparent; box-shadow: none; }
+
+/* ---------- voice calls ---------- */
+.call-tile.dim > :first-child { opacity: .5; }
+.call-state { position: absolute; top: 8px; right: 10px; font-size: 12px; display: flex; gap: 4px; align-items: center; color: var(--ink-2); }
+.call-controls { gap: 8px; flex-wrap: wrap; }
+.btn.danger-soft { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.room-row.here { border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.call-tile.speaking { transition: box-shadow .12s ease, border-color .12s ease; }

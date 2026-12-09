@@ -1,5 +1,6 @@
 import { Layers, Menu, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react'
 import { AssistantButton } from '../features/ai/AssistantButton'
+import { CallBar, CCalls } from '../features/calls/CCalls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePrefs } from '../core/prefs'
 import { wallpaperCss } from '../shared/wallpaper'
@@ -42,8 +43,7 @@ function CPosts() {
 
 const PAGES: Record<View, () => React.ReactElement | null> = {
   home: Home, mytasks: MyTasks, friends: Friends, discover: Discover, profile: Profile, review: Review,
-  // calls stay hidden until real voice exists (old links land on the overview)
-  'c:about': CAbout, 'c:tasks': CTasks, 'c:chat': CChat, 'c:posts': CPosts, 'c:calls': CAbout,
+  'c:about': CAbout, 'c:tasks': CTasks, 'c:chat': CChat, 'c:posts': CPosts, 'c:calls': CCalls,
   'c:docs': CDocs, 'c:events': CEvents, 'c:budget': CBudget, 'c:recruit': CRecruit, 'c:reviews': CReviews, 'c:gallery': CGallery, 'c:setlists': CSetlists, 'c:members': CMembers, 'c:settings': CSettings,
 }
 
@@ -116,6 +116,7 @@ export function Shell() {
         <CommunityTitle />
         <div className="grow" />
         <GlobalSearch />
+        <CallBar />
         <AssistantButton />
         <ModeToggle />
         <Notifications />

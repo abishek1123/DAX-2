@@ -1,6 +1,6 @@
 import {
   BadgeCheck, Bell, Clock, ShieldCheck, CalendarDays, CheckSquare, Compass, FileText, Home, Info, LayoutGrid, LogOut, MessageSquare, Mic, MicOff, Moon, Newspaper,
-  PhoneOff, Search, Settings2, Sparkle, Sun, User as UserIcon, UserPlus, Users, Wallet, Megaphone, GitPullRequest, Images, ListMusic,
+  PhoneOff, Search, Settings2, Sparkle, Sun, User as UserIcon, UserPlus, Users, Wallet, Megaphone, GitPullRequest, Images, ListMusic, Phone,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { REMOTE } from '../core/backend'
@@ -25,6 +25,7 @@ export const COMMUNITY_NAV: NavItem[] = [
   { view: 'c:about', label: 'About', icon: <Info size={18} />, hint: 'Overview of the community' },
   { view: 'c:tasks', label: 'Tasks', icon: <LayoutGrid size={18} />, hint: 'The task board' },
   { view: 'c:chat', label: 'Chat', icon: <MessageSquare size={18} />, hint: 'Channels' },
+  { view: 'c:calls', label: 'Calls', icon: <Phone size={18} />, hint: 'Voice rooms' },
   { view: 'c:posts', label: 'Posts', icon: <Newspaper size={18} />, hint: 'The community feed' },
   { view: 'c:docs', label: 'Documents', icon: <FileText size={18} />, hint: 'Shared files and notes' },
   { view: 'c:events', label: 'Events', icon: <CalendarDays size={18} />, hint: 'Meetups and RSVPs' },

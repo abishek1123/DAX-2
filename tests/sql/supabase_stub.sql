@@ -28,9 +28,11 @@ alter table storage.objects enable row level security;
 
 create schema realtime;
 grant usage on schema realtime to authenticated, anon;
-create table realtime.messages (id bigserial primary key, topic text);
+create table realtime.messages (id bigserial primary key, topic text, extension text, payload jsonb);
 alter table realtime.messages enable row level security;
-create function realtime.topic() returns text language sql stable as $$ select null::text $$;
+grant select, insert on realtime.messages to authenticated;
+grant usage on sequence realtime.messages_id_seq to authenticated;
+create function realtime.topic() returns text language sql stable as $$ select nullif(current_setting('realtime.topic', true), '') $$;
 create function realtime.broadcast_changes(topic text, ev text, op text, tbl text, sch text, new record, old record)
   returns void language plpgsql as $$ begin end $$;
 create function realtime.send(payload jsonb, ev text, topic text, private boolean) returns void language sql as $$ select $$;
