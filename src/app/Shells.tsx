@@ -1,4 +1,6 @@
 import { Layers, Menu, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react'
+import { AssistantButton } from '../features/ai/AssistantButton'
+import { CallBar, CCalls } from '../features/calls/CCalls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePrefs } from '../core/prefs'
 import { wallpaperCss } from '../shared/wallpaper'
@@ -8,6 +10,11 @@ import { useShallow } from 'zustand/react/shallow'
 import { CAbout } from '../pages/CAbout'
 import { CDocs } from '../pages/CDocs'
 import { CEvents } from '../pages/CEvents'
+import { CBudget } from '../features/budget/CBudget'
+import { CRecruit } from '../features/recruit/CRecruit'
+import { CReviews } from '../features/addons/CReviews'
+import { CGallery } from '../features/addons/CGallery'
+import { CSetlists } from '../features/addons/CSetlists'
 import { CChat } from '../pages/Chat'
 import { CMembers } from '../pages/CMembers'
 import { CSettings } from '../pages/CSettings'
@@ -36,9 +43,8 @@ function CPosts() {
 
 const PAGES: Record<View, () => React.ReactElement | null> = {
   home: Home, mytasks: MyTasks, friends: Friends, discover: Discover, profile: Profile, review: Review,
-  // calls stay hidden until real voice exists (old links land on the overview)
-  'c:about': CAbout, 'c:tasks': CTasks, 'c:chat': CChat, 'c:posts': CPosts, 'c:calls': CAbout,
-  'c:docs': CDocs, 'c:events': CEvents, 'c:members': CMembers, 'c:settings': CSettings,
+  'c:about': CAbout, 'c:tasks': CTasks, 'c:chat': CChat, 'c:posts': CPosts, 'c:calls': CCalls,
+  'c:docs': CDocs, 'c:events': CEvents, 'c:budget': CBudget, 'c:recruit': CRecruit, 'c:reviews': CReviews, 'c:gallery': CGallery, 'c:setlists': CSetlists, 'c:members': CMembers, 'c:settings': CSettings,
 }
 
 function Content() {
@@ -110,6 +116,8 @@ export function Shell() {
         <CommunityTitle />
         <div className="grow" />
         <GlobalSearch />
+        <CallBar />
+        <AssistantButton />
         <ModeToggle />
         <Notifications />
         <ProfileMenu />
@@ -168,7 +176,7 @@ export function Shell() {
                       </>}
                     </div>
                   )}
-                  {here && COMMUNITY_NAV.filter((n) => n.view !== 'c:about').map((n) => (
+                  {here && COMMUNITY_NAV.filter((n) => n.view !== 'c:about' && (!n.addon || (c.addons ?? []).includes(n.addon))).map((n) => (
                     <button key={n.view} data-tip={n.label} className={'side-item sub' + (view === n.view ? ' on' : '')} onClick={() => nav(n.view)} aria-current={view === n.view ? 'page' : undefined}>
                       {n.icon}<span className="lbl">{n.label}</span>
                       {n.view === 'c:chat' && view !== 'c:chat' && (unreadByClub[c.id] ?? 0) > 0 && <span className="unread-n lbl">{Math.min(unreadByClub[c.id]!, 99)}</span>}

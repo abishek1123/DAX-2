@@ -1,16 +1,16 @@
 import {
   BadgeCheck, Bell, Clock, ShieldCheck, CalendarDays, CheckSquare, Compass, FileText, Home, Info, LayoutGrid, LogOut, MessageSquare, Mic, MicOff, Moon, Newspaper,
-  PhoneOff, Search, Settings2, Sparkle, Sun, User as UserIcon, UserPlus, Users,
+  PhoneOff, Search, Settings2, Sparkle, Sun, User as UserIcon, UserPlus, Users, Wallet, Megaphone, GitPullRequest, Images, ListMusic, Phone,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { REMOTE } from '../core/backend'
 import { usePrefs } from '../core/prefs'
 import { nameFor, useMe, useStore } from '../core/store'
-import type { Community, ID, View } from '../core/types'
+import type { Addon, Community, ID, View } from '../core/types'
 import { timeAgo } from '../core/util'
 import { Avatar, CBadge, Confirm, useClickOutside } from '../shared/ui'
 
-export interface NavItem { view: View; label: string; icon: ReactNode; hint: string }
+export interface NavItem { view: View; label: string; icon: ReactNode; hint: string; addon?: Addon }
 
 export const GLOBAL_NAV: NavItem[] = [
   { view: 'home', label: 'Home', icon: <Home size={20} />, hint: 'Your day and posts from your communities' },
@@ -25,9 +25,15 @@ export const COMMUNITY_NAV: NavItem[] = [
   { view: 'c:about', label: 'About', icon: <Info size={18} />, hint: 'Overview of the community' },
   { view: 'c:tasks', label: 'Tasks', icon: <LayoutGrid size={18} />, hint: 'The task board' },
   { view: 'c:chat', label: 'Chat', icon: <MessageSquare size={18} />, hint: 'Channels' },
+  { view: 'c:calls', label: 'Calls', icon: <Phone size={18} />, hint: 'Voice rooms' },
   { view: 'c:posts', label: 'Posts', icon: <Newspaper size={18} />, hint: 'The community feed' },
   { view: 'c:docs', label: 'Documents', icon: <FileText size={18} />, hint: 'Shared files and notes' },
   { view: 'c:events', label: 'Events', icon: <CalendarDays size={18} />, hint: 'Meetups and RSVPs' },
+  { view: 'c:budget', label: 'Budget', icon: <Wallet size={18} />, hint: 'Money in and out, sponsors and expense claims' },
+  { view: 'c:recruit', label: 'Recruitment', icon: <Megaphone size={18} />, hint: 'Application forms, interviews and results' },
+  { view: 'c:reviews', label: 'Code reviews', icon: <GitPullRequest size={18} />, hint: 'Pull requests waiting for a reviewer', addon: 'code_review' },
+  { view: 'c:gallery', label: 'Gallery', icon: <Images size={18} />, hint: "Members' work", addon: 'portfolio' },
+  { view: 'c:setlists', label: 'Setlists', icon: <ListMusic size={18} />, hint: 'Songs in order for each gig', addon: 'setlists' },
   { view: 'c:members', label: 'Members', icon: <Users size={18} />, hint: 'People, roles and join requests' },
   { view: 'c:settings', label: 'Settings', icon: <Settings2 size={18} />, hint: 'Roles, permissions, channels and settings' },
 ]

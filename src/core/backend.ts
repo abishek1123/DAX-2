@@ -13,7 +13,10 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 export const REMOTE = !!(url && key) && import.meta.env.MODE !== 'single'
 
 export const supabase: SupabaseClient = REMOTE
-  ? createClient(url!, key!, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
+  ? createClient(url!, key!, {
+      // the desktop app finishes Google sign-in through a dax:// link, which needs the PKCE code flow
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, ...('__TAURI_INTERNALS__' in globalThis ? { flowType: 'pkce' as const } : {}) },
+    })
   : (null as unknown as SupabaseClient)
 
 /** Turn a Supabase/Postgres error into a sentence people can act on. */

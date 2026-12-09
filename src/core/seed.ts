@@ -87,7 +87,7 @@ export function makeSeed(now = Date.now()): SeedState {
   })
 
   const communities: Community[] = [
-    C({ id: 'robotics', name: 'VIT Robotics Club', kind: 'club', color: '#4f8cff', tags: ['Robotics', 'Coding', 'AI / ML'], createdBy: 'aarav',
+    C({ id: 'robotics', name: 'VIT Robotics Club', kind: 'club', color: '#4f8cff', tags: ['Robotics', 'Coding', 'AI / ML'], createdBy: 'aarav', addons: ['code_review'],
       tagline: 'We build robots that (mostly) work.',
       description: 'Line followers, rovers and the annual combat bot. Weekly build nights in TT 4th floor lab.',
       folders: ['General', 'Meeting notes', 'Designs', 'Finance'],
@@ -108,18 +108,18 @@ export function makeSeed(now = Date.now()): SeedState {
         { id: 'robotics-v1', name: 'Build night', kind: 'voice' },
         { id: 'robotics-v2', name: 'Core sync', kind: 'voice' },
       ] }),
-    C({ id: 'photo', name: 'Shutterbugs', kind: 'club', color: '#ff7a59', tags: ['Photography', 'Film', 'Art'], createdBy: 'meera',
+    C({ id: 'photo', name: 'Shutterbugs', kind: 'club', color: '#ff7a59', tags: ['Photography', 'Film', 'Art'], createdBy: 'meera', addons: ['portfolio'],
       tagline: 'The photography club of VIT.', description: 'Photo walks every Sunday, editing workshops and the Riviera coverage team.', verification: verified('VIT Vellore', 'Photography Club, VIT Vellore', 90) }),
     C({ id: 'debate', name: 'Debate Society', kind: 'club', color: '#a78bfa', tags: ['Debate', 'Writing', 'Quizzing'], createdBy: 'ananya',
       tagline: 'Argue better.', description: 'British Parliamentary practice twice a week and inter-college tournaments.', verification: verified('VIT Vellore', 'Debate Society, VIT Vellore', 60) }),
-    C({ id: 'riff', name: 'Riff Music Club', kind: 'club', color: '#22c55e', tags: ['Music', 'Dance'], createdBy: 'ishita', joinPolicy: 'open',
+    C({ id: 'riff', name: 'Riff Music Club', kind: 'club', color: '#22c55e', tags: ['Music', 'Dance'], createdBy: 'ishita', addons: ['setlists'], joinPolicy: 'open',
       tagline: 'Jam room, open mics, band nights.', description: 'Bring an instrument or just your voice. Jam room bookings happen here.',
       verification: { ...noVerification(), status: 'pending', institution: 'VIT Vellore', officialName: 'Music Club, VIT Vellore', contact: 'ishita (club head)', note: 'We are the official music club under the Office of Students Welfare.', requestedAt: now - 20 * H } }),
     C({ id: 'arts', name: 'Fine Arts Club', kind: 'club', color: '#f5b544', tags: ['Art', 'Design'], createdBy: 'tanvi',
       tagline: 'Murals, sketches and late-night canvases.', description: 'Live sketching, mural projects around campus and an annual exhibition.' }),
     C({ id: 'ecell', name: 'E-Cell VIT', kind: 'club', color: '#14b8a6', tags: ['Startups', 'AI / ML', 'Coding'], createdBy: 'nikhil',
       tagline: 'Ideas to companies.', description: 'Founder talks, pitch nights and a pre-incubation program.', verification: verified('VIT Vellore', 'Entrepreneurship Cell, VIT Vellore', 30) }),
-    C({ id: 'coders', name: 'Late-night Coders', kind: 'hangout', color: '#f472b6', tags: ['Coding', 'AI / ML', 'Gaming'], createdBy: 'kabir',
+    C({ id: 'coders', name: 'Late-night Coders', kind: 'hangout', color: '#f472b6', tags: ['Coding', 'AI / ML', 'Gaming'], createdBy: 'kabir', addons: ['code_review'],
       tagline: 'Leetcode at 2am. Vibes.', description: 'An open hangout for anyone who codes after midnight.',
       domains: [
         dom('ml', 'ML', '#22c55e', 'Models, Kaggle and paper reading.'),
@@ -285,6 +285,7 @@ export function makeSeed(now = Date.now()): SeedState {
     ev('e3', 'photo', 'Sunday photo walk', at(4, 6), 'Katpadi station', ['meera', 'sara']),
     ev('e4', 'coders', 'Weekly contest', at(1, 23), 'Online', ['kabir', 'arjun']),
     ev('e5', 'riff', 'Open mic night', at(5, 19), 'Anna Auditorium foyer', ['ishita', 'vikram']),
+    ev('e6', 'robotics', 'Line follower workshop', at(-2, 16), 'SJT 101', ['aarav', 'diya', 'kabir', 'rohan', 'farhan'], 'Hands-on session for first years.'),
   ]
 
   const notices: Notice[] = [

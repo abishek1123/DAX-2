@@ -1,9 +1,13 @@
-import { CalendarDays, CalendarPlus, Check, Download, KeyRound, MapPin, Pencil, Plus, QrCode, Trash2, Users } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { CalendarDays, CalendarPlus, Check, Download, FileCheck2, KeyRound, MapPin, Pencil, Plus, QrCode, Trash2, Users } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Name, UserAvatar } from '../app/common'
 import { can, useCommunity, useStore } from '../core/store'
 import type { ClubEvent, Community, ID } from '../core/types'
 import { addDays, copyText, download, toCsv, toIcs } from '../core/util'
+import { ApprovalBadge } from '../features/advisor/ApprovalBadge'
+import { useApprovalOpen } from '../features/advisor/store'
+import { localOdSheet } from '../features/od/local'
+import { OdSheetModal } from '../features/od/OdSheetModal'
 import { Confirm, Empty, Modal, toast } from '../shared/ui'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -133,9 +137,9 @@ function Attendees({ e, c, onClose }: { e: ClubEvent; c: Community; onClose: () 
   )
 }
 
-function EventCard({ e, c, focused, onEdit, onDelete, onWho, onCheckIn, onCode }: {
+function EventCard({ e, c, focused, onEdit, onDelete, onWho, onCheckIn, onCode, onOd }: {
   e: ClubEvent; c: Community; focused: boolean
-  onEdit: () => void; onDelete: () => void; onWho: () => void; onCheckIn: () => void; onCode: () => void
+  onEdit: () => void; onDelete: () => void; onWho: () => void; onCheckIn: () => void; onCode: () => void; onOd: () => void
 }) {
   const meId = useStore((s) => s.meId)!
   const manage = useStore((s) => can(s, c.id, s.meId, 'manage_events'))
@@ -145,7 +149,9 @@ function EventCard({ e, c, focused, onEdit, onDelete, onWho, onCheckIn, onCode }
   const here = (e.attended ?? []).includes(meId)
   const full = !!e.capacity && e.going.length >= e.capacity
   const upcoming = endOf(e) >= Date.now()
-  const open = checkInOpen(e)
+  // check-in waits for the faculty advisor when the club asks for event approval
+  const approval = useApprovalOpen(c.id, e.id)
+  const open = checkInOpen(e) && approval.open
   const time = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
   return (
     <section className={'card glass' + (focused ? ' focused' : '')} id={'event-' + e.id} ref={(el) => { if (focused) el?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}>
@@ -163,6 +169,7 @@ function EventCard({ e, c, focused, onEdit, onDelete, onWho, onCheckIn, onCode }
         {manage && <button className="icon-btn sm" onClick={onEdit} aria-label="Edit event"><Pencil size={15} /></button>}
         {manage && <button className="icon-btn sm" onClick={onDelete} aria-label="Cancel event"><Trash2 size={15} /></button>}
       </div>
+      <ApprovalBadge cid={c.id} eventId={e.id} />
       {e.description && <p className="muted">{e.description}</p>}
       <div className="spread" style={{ flexWrap: 'wrap', gap: 8 }}>
         <button className="going-btn" onClick={onWho} aria-label={`See who is going to ${e.title}`} disabled={e.going.length === 0}>
@@ -170,6 +177,7 @@ function EventCard({ e, c, focused, onEdit, onDelete, onWho, onCheckIn, onCode }
           <span>{e.going.length}{e.capacity ? `/${e.capacity}` : ''} going{(e.attended?.length ?? 0) > 0 ? ` · ${e.attended!.length} came` : ''}</span>
         </button>
         <div className="row" style={{ gap: 6 }}>
+          {manage && e.start < Date.now() && approval.open && <button className="btn sm" onClick={onOd} id={`od-${e.id}`}><FileCheck2 size={14} /> OD sheet</button>}
           {manage && open && <button className="btn sm" onClick={onCode}><QrCode size={14} /> Show code</button>}
           {open && !here && <button className="btn sm primary" onClick={onCheckIn} id={'checkin-' + e.id}><KeyRound size={14} /> Check in</button>}
           {here && <span className="tag ok"><Check size={12} /> Checked in</span>}
@@ -198,6 +206,8 @@ export function CEvents() {
   const [checking, setChecking] = useState<ID | null>(null)
   const [code, setCode] = useState<ID | null>(null)
   const [focusId, setFocusId] = useState<ID | null>(null)
+  const [od, setOd] = useState<ID | null>(null)
+  const odLoad = useCallback(() => localOdSheet(od!), [od])
   useEffect(() => {
     if (focus?.kind !== 'event') return
     setFocusId(focus.id)
@@ -213,7 +223,7 @@ export function CEvents() {
   const find = (id: ID | null) => (id ? list.find((x) => x.id === id) : undefined)
   const card = (e: ClubEvent) => (
     <EventCard key={e.id} e={e} c={c} focused={focusId === e.id}
-      onEdit={() => setEditing(e.id)} onDelete={() => setDel(e.id)} onWho={() => setWho(e.id)} onCheckIn={() => setChecking(e.id)} onCode={() => setCode(e.id)} />
+      onEdit={() => setEditing(e.id)} onDelete={() => setDel(e.id)} onWho={() => setWho(e.id)} onCheckIn={() => setChecking(e.id)} onCode={() => setCode(e.id)} onOd={() => setOd(e.id)} />
   )
   return (
     <div className="page">
@@ -229,6 +239,7 @@ export function CEvents() {
       {find(who) && <Attendees e={find(who)!} c={c} onClose={() => setWho(null)} />}
       {find(checking) && <CheckInModal e={find(checking)!} onClose={() => setChecking(null)} />}
       {find(code) && <ShowCode e={find(code)!} onClose={() => setCode(null)} />}
+      {od && <OdSheetModal communityId={c.id} load={odLoad} onClose={() => setOd(null)} />}
       {del && <Confirm title="Cancel this event?" body="It is removed for everyone." action="Cancel event" danger onYes={() => { deleteEvent(del); toast('Event cancelled') }} onClose={() => setDel(null)} />}
     </div>
   )

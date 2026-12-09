@@ -10,6 +10,8 @@ import { REMOTE, friendly, supabase } from './core/backend'
 import { usePrefs } from './core/prefs'
 import { startRouter } from './core/router'
 import { useMe, useStore } from './core/store'
+import { useDesktopAlerts } from './features/notify/useDesktopAlerts'
+import { useDesktopShell } from './features/desktop/useDesktopShell'
 import { bootstrap, refreshInbox, refreshUnread } from './core/sync'
 import { toast, Toasts } from './shared/ui'
 import { Backdrop } from './auth/Backdrop'
@@ -62,6 +64,8 @@ export default function App() {
   const calm = usePrefs((s) => s.calm)
   const screen = useStore((s) => s.screen)
   const me = useMe()
+  useDesktopAlerts()
+  useDesktopShell()
   useSession()
 
   useEffect(() => {
