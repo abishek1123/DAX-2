@@ -1,8 +1,8 @@
 import { Bell, BellOff, Mail, MonitorSmartphone } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '../../core/store'
 import { toast } from '../../shared/ui'
-import { askDesktopPermission, desktopPermission, showDesktop } from './desktop'
+import { askDesktopPermission, desktopPermission, loadDesktopPermission, showDesktop } from './desktop'
 import { GROUPS, prefsFor, useNotifyPrefs, type EmailMode } from './prefs'
 
 const MODES: { key: EmailMode; label: string; hint: string }[] = [
@@ -19,6 +19,7 @@ export function NotificationSettings() {
   const p = useNotifyPrefs((s) => prefsFor(s.byUser, meId))
   const set = (v: Partial<typeof p>) => useNotifyPrefs.getState().set(meId, v)
   const [perm, setPerm] = useState(desktopPermission)
+  useEffect(() => { void loadDesktopPermission().then(setPerm) }, [])
   const mine = communities.filter((c) => memberships.some((m) => m.communityId === c.id && m.userId === meId))
 
   const enableDesktop = async () => {

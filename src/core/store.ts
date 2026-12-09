@@ -347,6 +347,18 @@ export const useStore = create<Store>()(
 
         loginWithGoogle: async () => {
           if (!REMOTE) return { ok: false, error: 'Google sign-in works once dax is connected to its server.' }
+          const { isDesktopApp, desktopOAuth } = await import('../features/desktop/native')
+          if (isDesktopApp()) {
+            // the desktop app signs in through the system browser and comes back on a dax:// link
+            try {
+              await desktopOAuth(async (redirectTo) => {
+                const { data, error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, skipBrowserRedirect: true } })
+                if (error || !data.url) throw error ?? new Error('Google sign-in is not available.')
+                return data.url
+              }, async (code) => { const { error } = await supabase.auth.exchangeCodeForSession(code); return error ? friendly(error) : null })
+              return { ok: true }
+            } catch (e) { return { ok: false, error: friendly(e) } }
+          }
           const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin } })
           return error ? { ok: false, error: friendly(error) } : { ok: true }
         },
