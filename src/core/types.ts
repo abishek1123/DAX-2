@@ -89,6 +89,9 @@ export interface JoinQuestion {
 }
 export type Answers = Record<ID, string | string[]>
 
+/** Domain add-ons a club can switch on: review queue (tech), gallery (design/photo), setlists (music). */
+export type Addon = 'code_review' | 'portfolio' | 'setlists'
+
 export interface Community {
   id: ID
   name: string
@@ -107,6 +110,7 @@ export interface Community {
   avatar?: string | null // club picture (data URL)
   wallpaper?: string | null // 'p:<preset>' or an image data URL
   questions?: JoinQuestion[]
+  addons?: Addon[] // domain add-ons switched on in Settings
   listed?: boolean // shows in Discover (default true)
   emailDomain?: string | null // e.g. vitstudent.ac.in: joiners need a confirmed email there
   memberCount?: number // from the server; locally we count memberships
@@ -303,6 +307,9 @@ export type View =
   | 'c:events'
   | 'c:budget'
   | 'c:recruit'
+  | 'c:reviews'
+  | 'c:gallery'
+  | 'c:setlists'
   | 'c:members'
   | 'c:settings'
 

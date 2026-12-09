@@ -5,6 +5,7 @@ import { defaultRoles } from './perms'
 import { checkAnswers, cleanAnswers, defaultQuestions } from './questions'
 import { makeSeed, noVerification, type SeedState } from './seed'
 import type {
+  Addon,
   Answers, JoinQuestion, Invite, Notice,
   ChannelKind, ClubEvent, Community, CommunityKind, Doc, FileRef, ID, JoinPolicy, Perm, Post, Priority, Screen, Task, TaskStatus, User, View,
 } from './types'
@@ -113,7 +114,7 @@ export interface Store extends SeedState, UIState {
   createInvite: (cid: ID, days: number, maxUses: number | null) => Promise<string | null>
   revokeInvite: (code: string) => void
   leaveCommunity: (id: ID) => Result
-  updateCommunity: (id: ID, patch: Partial<{ name: string; tagline: string; description: string; color: string; joinPolicy: JoinPolicy; tags: string[]; avatar: string | null; wallpaper: string | null; listed: boolean; emailDomain: string | null }>) => void
+  updateCommunity: (id: ID, patch: Partial<{ name: string; tagline: string; description: string; color: string; joinPolicy: JoinPolicy; tags: string[]; avatar: string | null; wallpaper: string | null; listed: boolean; emailDomain: string | null; addons: Addon[] }>) => void
   setAlias: (cid: ID, alias: string) => void
   approveRequest: (reqId: ID) => void
   declineRequest: (reqId: ID, reason?: string) => void

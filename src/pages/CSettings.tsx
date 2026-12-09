@@ -10,6 +10,7 @@ import { CBadge } from '../shared/ui'
 import { shrinkImage, WALL_PRESETS, wallpaperCss } from '../shared/wallpaper'
 import { QuestionsCard } from './QuestionsEditor'
 import { AdvisorSettings } from '../features/advisor/AdvisorSettings'
+import { AddonsCard } from '../features/addons/AddonsCard'
 
 const COLORS = ['#4f8cff', '#ff7a59', '#a78bfa', '#22c55e', '#f5b544', '#14b8a6', '#f472b6', '#ef4444']
 
@@ -43,6 +44,7 @@ export function CSettings() {
       </div>
 
       <QuestionsCard c={c} />
+      <AddonsCard c={c} />
       {head && c.kind === 'club' && <AdvisorSettings cid={c.id} clubName={c.name} />}
 
       <section className="card glass">

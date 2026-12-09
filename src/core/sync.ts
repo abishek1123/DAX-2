@@ -48,7 +48,7 @@ export function ingest(s: S, table: string, r: Row) {
         id: r.id, name: r.name, kind: r.kind, tagline: r.tagline, description: r.description, tags: r.tags ?? [], color: r.color,
         joinPolicy: r.join_policy, inviteCode: '', listed: r.listed, emailDomain: r.email_domain, memberCount: r.member_count,
         roles: prev?.roles ?? [], channels: prev?.channels ?? [], domains: prev?.domains ?? [], folders: r.folders ?? ['General'],
-        questions: r.questions ?? [], avatar: r.avatar, wallpaper: r.wallpaper, createdBy: r.created_by, createdAt: ms(r.created_at),
+        questions: r.questions ?? [], addons: r.addons ?? [], avatar: r.avatar, wallpaper: r.wallpaper, createdBy: r.created_by, createdAt: ms(r.created_at),
         verification: {
           ...(prev?.verification ?? { officialName: '', contact: '', note: '', requestedAt: null, reviewedAt: null, reason: '' }),
           status: r.verify_status, institution: r.verify_institution || prev?.verification.institution || '',
@@ -658,6 +658,7 @@ export const w = {
     if (patch.listed !== undefined) row.listed = patch.listed
     if (patch.emailDomain !== undefined) row.email_domain = patch.emailDomain || null
     if (patch.questions !== undefined) row.questions = patch.questions
+    if (patch.addons !== undefined) row.addons = patch.addons
     if (patch.avatar !== undefined) row.avatar = patch.avatar ? await uploadMedia(cid, patch.avatar) : null
     if (patch.wallpaper !== undefined) row.wallpaper = patch.wallpaper?.startsWith('data:') ? await uploadMedia(cid, patch.wallpaper) : patch.wallpaper
     await must(supabase.from('communities').update(row).eq('id', cid))
