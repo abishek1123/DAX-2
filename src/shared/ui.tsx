@@ -69,6 +69,8 @@ interface ToastStore { items: { id: string; text: string; tone: 'ok' | 'bad' | '
 export const useToasts = create<ToastStore>((set) => ({
   items: [],
   push: (text, tone = 'ok') => {
+    // the same message already on screen is not shown twice
+    if (useToasts.getState().items.some((t) => t.text === text && t.tone === tone)) return
     const id = uid()
     set((s) => ({ items: [...s.items.slice(-2), { id, text, tone }] }))
     setTimeout(() => set((s) => ({ items: s.items.filter((t) => t.id !== id) })), 2800)

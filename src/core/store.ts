@@ -328,7 +328,7 @@ export const useStore = create<Store>()(
             if (!emailOk(q)) return { ok: false, error: 'Sign in with your email address. Your nickname is only shown to people.' }
             const { error } = await supabase.auth.signInWithPassword({ email: q, password: pass })
             if (error) return { ok: false, error: friendly(error) }
-            await bootstrap().catch((e) => toast(friendly(e), 'bad'))
+            await bootstrap()
             return { ok: true }
           }
           const u = get().users.find((x) => x.nickname.toLowerCase() === q || x.email.toLowerCase() === q)
@@ -372,7 +372,7 @@ export const useStore = create<Store>()(
               set((s) => { s.screen = 'login'; s.authNote = `We sent a link to ${email}. Open it to confirm your email, then sign in.` })
               return { ok: true }
             }
-            await bootstrap().catch((e) => toast(friendly(e), 'bad'))
+            await bootstrap()
             return { ok: true }
           }
           const s0 = get()

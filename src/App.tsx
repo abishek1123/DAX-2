@@ -6,12 +6,12 @@ import { Shell } from './app/Shells'
 import { Login, ResetPassword } from './auth/Login'
 import { Onboarding } from './auth/Onboarding'
 import { Register } from './auth/Register'
-import { REMOTE, friendly, supabase } from './core/backend'
+import { REMOTE, supabase } from './core/backend'
 import { usePrefs } from './core/prefs'
 import { startRouter } from './core/router'
 import { useMe, useStore } from './core/store'
 import { bootstrap, refreshInbox, refreshUnread } from './core/sync'
-import { toast, Toasts } from './shared/ui'
+import { Toasts } from './shared/ui'
 import { Backdrop } from './auth/Backdrop'
 
 /** Light/night switch for the sign-in screens. Inside the app it lives in the top bar. */
@@ -40,7 +40,7 @@ function Loading() {
 function useSession() {
   useEffect(() => {
     if (!REMOTE) return
-    const boot = () => bootstrap().catch((e) => { toast(friendly(e), 'bad'); useStore.setState({ screen: 'login' }) })
+    const boot = () => { void bootstrap() }
     void supabase.auth.getSession().then(({ data }) => {
       if (data.session) void boot()
       else useStore.setState({ screen: 'login' })
