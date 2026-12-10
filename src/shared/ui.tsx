@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import type { Community, User } from '../core/types'
 import { initials, uid } from '../core/util'
@@ -38,7 +39,9 @@ export function Modal({ title, onClose, children, footer, wide }: { title: React
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [onClose])
-  return (
+  // drawn in <body>, not inside the page: a backdrop-filter or transform on a parent card would
+  // otherwise make the fixed overlay sit inside that card and get covered by the page
+  return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={'modal glass' + (wide ? ' wide' : '')} role="dialog" aria-modal="true">
         <div className="modal-head">
@@ -48,7 +51,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: React
         <div className="modal-body scroll">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -69,6 +73,8 @@ interface ToastStore { items: { id: string; text: string; tone: 'ok' | 'bad' | '
 export const useToasts = create<ToastStore>((set) => ({
   items: [],
   push: (text, tone = 'ok') => {
+    // the same message already on screen is not shown twice
+    if (useToasts.getState().items.some((t) => t.text === text && t.tone === tone)) return
     const id = uid()
     set((s) => ({ items: [...s.items.slice(-2), { id, text, tone }] }))
     setTimeout(() => set((s) => ({ items: s.items.filter((t) => t.id !== id) })), 2800)

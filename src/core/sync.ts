@@ -300,8 +300,14 @@ export async function loadPeople(ids: ID[]) {
 
 let booting: Promise<void> | null = null
 /** Everything the app needs right after sign-in. Safe to call twice: the second call joins the first. */
-export function bootstrap() {
-  booting ??= doBootstrap().finally(() => { booting = null })
+export function bootstrap(): Promise<void> {
+  // errors are shown here, once, and never thrown: callers only need to await it
+  booting ??= doBootstrap()
+    .catch((e) => {
+      toast(friendly(e), 'bad')
+      useStore.setState({ screen: 'login' })
+    })
+    .finally(() => { booting = null })
   return booting
 }
 async function doBootstrap() {
