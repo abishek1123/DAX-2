@@ -1,5 +1,8 @@
-import { Award as AwardIcon, Check, CheckSquare, Columns3, Disc3, Pencil, FileUp, Lock, MessageCircle, Paperclip, Plus, RotateCcw, Send, Trash2, X } from 'lucide-react'
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { Award as AwardIcon, Check, CheckSquare, Columns3, Disc3, List, Pencil, FileUp, Lock, MessageCircle, Paperclip, Plus, RotateCcw, Send, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { REMOTE } from '../core/backend'
+import { usePrefs } from '../core/prefs'
+import { useFileUrl } from '../shared/files'
 import { DomainBar, Name, UserAvatar } from '../app/common'
 import { can, canReview, defaultPoints, useCommunity, useStore } from '../core/store'
 import type { Community, FileRef, ID, Priority, Task, TaskStatus } from '../core/types'
@@ -15,7 +18,8 @@ export const STATUSES: { key: TaskStatus; label: string; color: string }[] = [
   { key: 'done', label: 'Done', color: 'var(--ok)' },
 ]
 const PRIOS: Priority[] = ['high', 'medium', 'low']
-export const MAX_FILE = 700 * 1024 // files live in the browser for now, so keep them small
+// With the backend files go to storage (10 MB). The offline demo keeps them in the browser, so they stay small.
+export const MAX_FILE = REMOTE ? 10 * 1024 * 1024 : 700 * 1024
 
 function canEditTask(s: ReturnType<typeof useStore.getState>, t: Task) {
   return t.assigneeIds.includes(s.meId!) || t.createdBy === s.meId || can(s, t.communityId, s.meId, 'manage_tasks')
@@ -25,7 +29,7 @@ function canEditTask(s: ReturnType<typeof useStore.getState>, t: Task) {
 export async function readFiles(list: FileList | File[]): Promise<FileRef[]> {
   const out: FileRef[] = []
   for (const f of Array.from(list)) {
-    if (f.size > MAX_FILE) { toast(`${f.name} is over ${fmtSize(MAX_FILE)}. Big files come with the backend.`, 'bad'); continue }
+    if (f.size > MAX_FILE) { toast(`${f.name} is over ${fmtSize(MAX_FILE)}.`, 'bad'); continue }
     const content = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f) }).catch(() => '')
     if (content) out.push({ name: f.name, mime: f.type || 'application/octet-stream', size: f.size, content })
   }
@@ -33,10 +37,11 @@ export async function readFiles(list: FileList | File[]): Promise<FileRef[]> {
 }
 
 export function FileChip({ f, onRemove }: { f: FileRef; onRemove?: () => void }) {
+  const url = useFileUrl(f.content, f.name)
   return (
     <span className="file-chip">
       <Paperclip size={13} />
-      <a href={f.content} download={f.name} className="clip" style={{ maxWidth: 220 }}>{f.name}</a>
+      <a href={url ?? undefined} download={f.name} target="_blank" rel="noreferrer" className="clip" style={{ maxWidth: 220 }}>{f.name}</a>
       <span className="faint">{fmtSize(f.size)}</span>
       {onRemove && <button type="button" className="icon-btn sm" style={{ width: 22, height: 22 }} onClick={onRemove} aria-label={`Remove ${f.name}`}><X size={12} /></button>}
     </span>
@@ -187,10 +192,13 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
   const [item, setItem] = useState('')
   const [confirm, setConfirm] = useState(false)
   const [editing, setEditing] = useState(false)
-  if (!t) return null
+  const [label, setLabel] = useState('')
+  const [editingComment, setEditingComment] = useState<{ id: ID; text: string } | null>(null)
+  if (!t) return <Modal title="Task" onClose={onClose}><Empty icon={<CheckSquare size={28} />} title="This task is gone or you can't see it" /></Modal>
   const editable = canEditTask(s, t)
   const canAssign = can(s, t.communityId, s.meId, 'assign_tasks')
   const reviewer = canReview(s, t, s.meId)
+  const manager = t.createdBy === s.meId || can(s, t.communityId, s.meId, 'manage_tasks') || reviewer
   const canDelete = t.createdBy === s.meId || can(s, t.communityId, s.meId, 'manage_tasks')
   const members = s.memberships.filter((m) => m.communityId === t.communityId)
   const c = s.communities.find((x) => x.id === t.communityId)
@@ -249,7 +257,10 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
         <label className="field"><span>Status</span>
           <Select className="input sm" value={t.status} disabled={!editable} onChange={(e) => upd({ status: e.target.value as TaskStatus })}>
-            {STATUSES.map((x) => <option key={x.key} value={x.key} disabled={x.key === 'done' && !reviewer}>{x.label}{x.key === 'done' && !reviewer ? ' (reviewer marks this)' : ''}</option>)}
+            {STATUSES.map((x) => {
+              const off = !manager && (x.key === 'review' || x.key === 'done') && x.key !== t.status
+              return <option key={x.key} value={x.key} disabled={off}>{x.label}{off ? (x.key === 'review' ? ' (hand in work below)' : ' (reviewer marks this)') : ''}</option>
+            })}
           </Select>
         </label>
         <label className="field"><span>Priority</span>
@@ -293,14 +304,27 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
         </div>
       </div>
       <div className="field">
+        <span>Labels</span>
+        <div className="chips">
+          {t.labels.map((l) => <span key={l} className="chip on">{l}{manager && <button type="button" className="icon-btn sm" style={{ width: 18, height: 18 }} onClick={() => upd({ labels: t.labels.filter((x) => x !== l) })} aria-label={`Remove label ${l}`}><X size={11} /></button>}</span>)}
+          {t.labels.length === 0 && !manager && <span className="faint">None</span>}
+          {manager && t.labels.length < 4 && (
+            <form className="row" onSubmit={(e) => { e.preventDefault(); const v = label.trim().slice(0, 24); if (v && !t.labels.includes(v)) upd({ labels: [...t.labels, v] }); setLabel('') }}>
+              <input className="input sm" style={{ width: 130 }} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Add a label" aria-label="Add label" />
+            </form>
+          )}
+        </div>
+      </div>
+      <div className="field">
         <span>Checklist</span>
         {t.checklist.map((i) => (
           <label key={i.id} className="row" style={{ gap: 8 }}>
             <input type="checkbox" checked={i.done} disabled={!editable} onChange={() => s.toggleChecklistItem(t.id, i.id)} style={{ width: 18, height: 18, accentColor: 'var(--accent)' }} />
-            <span style={{ textDecoration: i.done ? 'line-through' : 'none', color: i.done ? 'var(--ink-3)' : undefined }}>{i.text}</span>
+            <span className="grow" style={{ textDecoration: i.done ? 'line-through' : 'none', color: i.done ? 'var(--ink-3)' : undefined }}>{i.text}</span>
+            {manager && <button type="button" className="icon-btn sm" onClick={(e) => { e.preventDefault(); s.removeChecklistItem(t.id, i.id) }} aria-label={`Remove step ${i.text}`}><X size={13} /></button>}
           </label>
         ))}
-        {editable && (
+        {manager && (
           <form className="row" onSubmit={(e) => { e.preventDefault(); s.addChecklistItem(t.id, item); setItem('') }}>
             <input className="input sm grow" value={item} onChange={(e) => setItem(e.target.value)} placeholder="Add a step" aria-label="Add checklist step" />
             <button className="btn sm" type="submit" disabled={!item.trim()}><Plus size={14} /> Add</button>
@@ -315,7 +339,16 @@ export function TaskModal({ taskId, onClose }: { taskId: ID; onClose: () => void
         {t.comments.map((cm) => (
           <div key={cm.id} className="comment">
             <UserAvatar id={cm.authorId} size={28} />
-            <div className="bubble"><strong style={{ fontSize: 13 }}><Name id={cm.authorId} cid={t.communityId} showReal={false} /></strong> <span className="faint">{timeAgo(cm.at)}</span><div>{cm.text}</div></div>
+            <div className="bubble grow"><strong style={{ fontSize: 13 }}><Name id={cm.authorId} cid={t.communityId} showReal={false} /></strong> <span className="faint">{timeAgo(cm.at)}{cm.edited ? ' · edited' : ''}</span>
+              {editingComment?.id === cm.id ? (
+                <form className="row" onSubmit={(e) => { e.preventDefault(); if (editingComment.text.trim()) s.editTaskComment(t.id, cm.id, editingComment.text); setEditingComment(null) }}>
+                  <input className="input sm grow" autoFocus value={editingComment.text} onChange={(e) => setEditingComment({ id: cm.id, text: e.target.value })} aria-label="Edit comment" onKeyDown={(e) => e.key === 'Escape' && setEditingComment(null)} />
+                  <button className="btn sm" type="submit"><Check size={14} /></button>
+                </form>
+              ) : <div>{cm.text}</div>}
+            </div>
+            {cm.authorId === s.meId && editingComment?.id !== cm.id && <button className="icon-btn sm" onClick={() => setEditingComment({ id: cm.id, text: cm.text })} aria-label="Edit comment"><Pencil size={13} /></button>}
+            {(cm.authorId === s.meId || can(s, t.communityId, s.meId, 'manage_tasks')) && <button className="icon-btn sm" onClick={() => s.deleteTaskComment(t.id, cm.id)} aria-label="Delete comment"><Trash2 size={13} /></button>}
           </div>
         ))}
         <form className="row" onSubmit={(e) => { e.preventDefault(); s.addTaskComment(t.id, comment); setComment('') }}>
@@ -395,7 +428,12 @@ export function CTasks() {
   const [open, setOpen] = useState<ID | null>(null)
   const [creating, setCreating] = useState<TaskStatus | null>(null)
   const [over, setOver] = useState<TaskStatus | null>(null)
-  const [mode, setMode] = useState<'wheel' | 'board'>('wheel')
+  const mode = usePrefs((p) => p.taskView) 
+  const setMode = (v: 'wheel' | 'board' | 'list') => usePrefs.getState().setPref({ taskView: v })
+  const focus = useStore((s) => s.focus)
+  useEffect(() => {
+    if (focus?.kind === 'task') { setOpen(focus.id); useStore.setState((s) => { s.focus = null }) }
+  }, [focus])
   const [wf, setWf] = useState<'open' | 'review' | 'done'>('open')
   const communities = useStore((s) => s.communities)
   const domainId = useStore((s) => s.domainId)
@@ -432,8 +470,9 @@ export function CTasks() {
         </div>
         <div className="row wrap">
           <div className="seg view-seg glass" role="group" aria-label="View">
-            <button className={mode === 'wheel' ? 'on' : ''} aria-pressed={mode === 'wheel'} onClick={() => setMode('wheel')} id="view-wheel"><Disc3 size={15} /> Wheel</button>
             <button className={mode === 'board' ? 'on' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')} id="view-board"><Columns3 size={15} /> Board</button>
+            <button className={mode === 'list' ? 'on' : ''} aria-pressed={mode === 'list'} onClick={() => setMode('list')} id="view-list"><List size={15} /> List</button>
+            <button className={mode === 'wheel' ? 'on' : ''} aria-pressed={mode === 'wheel'} onClick={() => setMode('wheel')} id="view-wheel"><Disc3 size={15} /> Wheel</button>
           </div>
           <div className="chips">
             <button className={'chip' + (filter === 'all' ? ' on' : '')} onClick={() => setFilter('all')}>Everyone</button>
@@ -443,7 +482,7 @@ export function CTasks() {
         </div>
       </div>
       <DomainBar />
-      {mode === 'wheel' ? (
+      {mode === 'list' ? <TaskList list={list} onOpen={setOpen} /> : mode === 'wheel' ? (
         <>
           <div className="tabs glass" role="tablist" style={{ display: 'inline-flex', justifySelf: 'start' }}>
             {([['open', 'To do'], ['review', 'In review'], ['done', 'Done']] as const).map(([k, l]) => (
@@ -465,7 +504,7 @@ export function CTasks() {
             <section key={st.key} className={'col glass' + (over === st.key ? ' drop' : '')} aria-label={st.label}
               onDragOver={(e) => { e.preventDefault(); setOver(st.key) }} onDragLeave={() => setOver(null)} onDrop={drop(st.key)}>
               <div className="col-head"><span className="dot" style={{ background: st.color }} />{st.label}<span className="count">{col.length}</span></div>
-              {col.map((t) => <TaskCard key={t.id} t={t} draggable onOpen={() => setOpen(t.id)} />)}
+              {col.map((t) => <div key={t.id} className="task-wrap"><TaskCard t={t} draggable onOpen={() => setOpen(t.id)} /><MoveTo t={t} /></div>)}
               {col.length === 0 && <div className="faint" style={{ textAlign: 'center', padding: '14px 0' }}>Nothing here</div>}
               <button className="btn ghost sm" onClick={() => setCreating(st.key)}><Plus size={14} /> Add</button>
             </section>
@@ -475,6 +514,85 @@ export function CTasks() {
       )}
       {open && <TaskModal taskId={open} onClose={() => setOpen(null)} />}
       {creating && <NewTaskModal communityId={c.id} status={creating} onClose={() => setCreating(null)} />}
+    </div>
+  )
+}
+
+/** Keyboard and touch friendly way to move a card (drag and drop needs a mouse). */
+function MoveTo({ t }: { t: Task }) {
+  const s = useStore()
+  if (!canEditTask(s, t)) return null
+  const reviewer = canReview(s, t, s.meId)
+  const manager = reviewer || t.createdBy === s.meId || can(s, t.communityId, s.meId, 'manage_tasks')
+  const options = STATUSES.filter((x) => x.key !== t.status && (manager || x.key === 'todo' || x.key === 'doing'))
+  if (!options.length) return null
+  return (
+    <Select className="input sm move-to" value="" aria-label={`Move ${t.title}`} onChange={(e) => {
+      const r = s.updateTask(t.id, { status: e.target.value as TaskStatus })
+      if (!r.ok) toast(r.error, 'bad'); else toast(`Moved to ${STATUSES.find((x) => x.key === e.target.value)!.label}`)
+    }}>
+      <option value="" disabled>Move to</option>
+      {options.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+    </Select>
+  )
+}
+
+type SortKey = 'due' | 'priority' | 'points' | 'status' | 'title'
+const PRIO_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 }
+const STATUS_RANK: Record<TaskStatus, number> = { todo: 0, doing: 1, review: 2, done: 3 }
+
+/** Plain sortable table: the fastest view for a busy club. */
+function TaskList({ list, onOpen }: { list: Task[]; onOpen: (id: ID) => void }) {
+  const [sort, setSort] = useState<SortKey>('due')
+  const [status, setStatus] = useState<TaskStatus | 'open' | 'all'>('open')
+  const [q, setQ] = useState('')
+  const rows = useMemo(() => {
+    const needle = q.trim().toLowerCase()
+    const out = list.filter((t) => (status === 'all' || (status === 'open' ? t.status !== 'done' : t.status === status))
+      && (!needle || t.title.toLowerCase().includes(needle) || t.labels.some((l) => l.toLowerCase().includes(needle))))
+    const cmp: Record<SortKey, (a: Task, b: Task) => number> = {
+      due: (a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'),
+      priority: (a, b) => PRIO_RANK[a.priority] - PRIO_RANK[b.priority],
+      points: (a, b) => b.points - a.points,
+      status: (a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status],
+      title: (a, b) => a.title.localeCompare(b.title),
+    }
+    return out.sort(cmp[sort])
+  }, [list, sort, status, q])
+  const head = (k: SortKey, label: string) => <th><button className={'linklike' + (sort === k ? ' on' : '')} onClick={() => setSort(k)} aria-pressed={sort === k}>{label}</button></th>
+  return (
+    <div className="glass" style={{ padding: 12, display: 'grid', gap: 10 }}>
+      <div className="row wrap">
+        <input className="input sm" style={{ maxWidth: 260 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by title or label" aria-label="Filter tasks" />
+        <Select className="input sm" style={{ width: 160 }} value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status filter">
+          <option value="open">Open</option><option value="all">All</option>
+          {STATUSES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+        </Select>
+        <span className="faint">{rows.length} tasks</span>
+      </div>
+      {rows.length === 0 ? <Empty icon={<CheckSquare size={28} />} title="No tasks match" /> : (
+        <div className="scroll" style={{ overflowX: 'auto' }}>
+          <table className="list-table">
+            <thead><tr>{head('title', 'Task')}{head('status', 'Status')}{head('priority', 'Priority')}{head('due', 'Due')}<th>Assigned</th>{head('points', 'Points')}</tr></thead>
+            <tbody>
+              {rows.map((t) => {
+                const st = STATUSES.find((x) => x.key === t.status)!
+                const d = dueLabel(t.due)
+                return (
+                  <tr key={t.id} onClick={() => onOpen(t.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpen(t.id)}>
+                    <td><strong>{t.title}</strong>{t.labels.length > 0 && <span className="faint"> · {t.labels.join(', ')}</span>}</td>
+                    <td style={{ color: st.color }}>{st.label}</td>
+                    <td><span className={'prio ' + t.priority} /> {t.priority}</td>
+                    <td className={d && t.status !== 'done' ? 'tone-' + d.tone : 'faint'}>{t.due ? (d?.text ?? t.due) : '—'}</td>
+                    <td><div className="avstack">{t.assigneeIds.slice(0, 4).map((a) => <UserAvatar key={a} id={a} size={22} />)}</div></td>
+                    <td>{t.points}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

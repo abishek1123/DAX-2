@@ -1,6 +1,7 @@
-import { Award, CalendarDays, Check, CheckSquare, ChevronRight, Compass, Sparkles, UserCog, Users, X } from 'lucide-react'
+import { AlertTriangle, Award, CalendarDays, Check, CheckSquare, ChevronRight, Compass, FileUp, Inbox as InboxIcon, Sparkles, UserCog, UserPlus, Users, X } from 'lucide-react'
 import { useMemo } from 'react'
-import { levelOf, pointsOf, useMe, useStore } from '../core/store'
+import { REMOTE } from '../core/backend'
+import { can, canReview, isHead, levelOf, pointsOf, useMe, useStore } from '../core/store'
 import type { ID } from '../core/types'
 import { dueLabel, eventWhen } from '../core/util'
 import { CBadge } from '../shared/ui'
@@ -20,7 +21,9 @@ export function Home() {
   const go = useStore((s) => s.go)
   const welcomeDismissed = useStore((s) => s.welcomeDismissed)
   const awards = useStore((s) => s.awards)
-  const pts = useMemo(() => (me ? pointsOf({ awards } as Parameters<typeof pointsOf>[0], me.id) : 0), [awards, me])
+  const memberships = useStore((s) => s.memberships)
+  const pts = useMemo(() => (me ? pointsOf({ awards, memberships }, me.id) : 0), [awards, memberships, me])
+  const openItem = useStore((s) => s.openItem)
   const lvl = levelOf(pts)
 
   const myTasks = useMemo(() => tasks.filter((t) => me && t.assigneeIds.includes(me.id) && t.status !== 'done')
@@ -44,6 +47,8 @@ export function Home() {
 
       {!welcomeDismissed && me && <Welcome joined={ids.length} profileDone={!!me.bio || me.interests.length > 0} />}
 
+      <HeadInbox />
+
       <section className="hrow-block" id="home-tasks">
         <div className="hrow-head">
           <h2><CheckSquare size={20} /> My tasks</h2>
@@ -54,7 +59,7 @@ export function Home() {
             const d = dueLabel(t.due)
             const c = cname(t.communityId)
             return (
-              <button key={t.id} className="hcard glass" onClick={() => go('c:tasks', t.communityId)}>
+              <button key={t.id} className="hcard glass" onClick={() => openItem('task', t.id, t.communityId)}>
                 <div className="row" style={{ gap: 8 }}>
                   {c && <CBadge c={c} size={26} />}
                   <span className="faint clip grow">{c?.name}</span>
@@ -80,7 +85,7 @@ export function Home() {
           {upcoming.map((e) => {
             const c = cname(e.communityId)
             return (
-              <button key={e.id} className="hcard glass" onClick={() => go('c:events', e.communityId)}>
+              <button key={e.id} className="hcard glass" onClick={() => openItem('event', e.id, e.communityId)}>
                 <div className="row" style={{ gap: 8 }}>
                   {c && <CBadge c={c} size={26} />}
                   <span className="faint clip grow">{c?.name}</span>
@@ -98,14 +103,64 @@ export function Home() {
   )
 }
 
+type InboxItem = { key: string; icon: React.ReactNode; text: string; sub: string; on: () => void }
+
+/** For heads and core: what is waiting on you across every club, in one place. */
+function HeadInbox() {
+  const s = useStore()
+  const items = useMemo<InboxItem[]>(() => {
+    const out: InboxItem[] = []
+    const name = (cid: string) => s.communities.find((c) => c.id === cid)?.name ?? ''
+    if (REMOTE) {
+      const ib = s.inbox
+      if (!ib) return out
+      for (const r of ib.requests) out.push({ key: 'r' + r.id, icon: <UserPlus size={16} />, text: `${r.nickname} wants to join`, sub: r.community, on: () => s.go('c:members', r.community_id) })
+      for (const x of ib.submissions) out.push({ key: 's' + x.id, icon: <FileUp size={16} />, text: `Work handed in: ${x.title}`, sub: x.community, on: () => s.openItem('task', x.task_id, x.community_id) })
+      for (const t of ib.overdue) out.push({ key: 'o' + t.id, icon: <AlertTriangle size={16} />, text: `Overdue: ${t.title}`, sub: t.community, on: () => s.openItem('task', t.id, t.community_id) })
+      return out
+    }
+    const me = s.meId
+    const today = new Date().toISOString().slice(0, 10)
+    for (const r of s.joinRequests) {
+      if ((r.status ?? 'pending') !== 'pending' || !can(s, r.communityId, me, 'approve_members')) continue
+      const u = s.users.find((x) => x.id === r.userId)
+      out.push({ key: 'r' + r.id, icon: <UserPlus size={16} />, text: `${u?.nickname ?? 'Someone'} wants to join`, sub: name(r.communityId), on: () => s.go('c:members', r.communityId) })
+    }
+    for (const t of s.tasks) {
+      if (t.submissions.some((x) => x.status === 'pending') && canReview(s, t, me)) out.push({ key: 's' + t.id, icon: <FileUp size={16} />, text: `Work handed in: ${t.title}`, sub: name(t.communityId), on: () => s.openItem('task', t.id, t.communityId) })
+      else if (t.status !== 'done' && t.due && t.due < today && (t.createdBy === me || can(s, t.communityId, me, 'manage_tasks'))) out.push({ key: 'o' + t.id, icon: <AlertTriangle size={16} />, text: `Overdue: ${t.title}`, sub: name(t.communityId), on: () => s.openItem('task', t.id, t.communityId) })
+    }
+    return out
+  }, [s])
+  if (!items.length) return null
+  return (
+    <section className="card glass inbox" id="head-inbox">
+      <div className="card-head"><h3 className="row" style={{ gap: 8 }}><InboxIcon size={18} /> Waiting on you</h3><span className="tag warn">{items.length}</span></div>
+      <div className="list">
+        {items.slice(0, 12).map((x) => (
+          <button key={x.key} className="inbox-row" onClick={x.on}>
+            <span className="card-icon">{x.icon}</span>
+            <span className="grow clip"><strong>{x.text}</strong> <span className="faint">· {x.sub}</span></span>
+            <ChevronRight size={15} />
+          </button>
+        ))}
+        {items.length > 12 && <div className="faint" style={{ padding: '4px 10px' }}>and {items.length - 12} more</div>}
+      </div>
+    </section>
+  )
+}
+
 function Welcome({ joined, profileDone }: { joined: number; profileDone: boolean }) {
   const go = useStore((s) => s.go)
+  const meId = useStore((s) => s.meId)
+  const handedIn = useStore((s) => s.tasks.some((t) => t.submissions.some((x) => x.userId === meId)) || s.awards.some((a) => a.userId === meId))
+  const runsClub = useStore((s) => s.memberships.some((m) => m.userId === meId && isHead(s, m.communityId, meId)))
   const dismiss = useStore((s) => s.dismissWelcome)
   const steps = [
     { done: profileDone, icon: <UserCog size={18} />, title: 'Set up your profile', text: 'Pick what you like and choose who sees your real name.', act: 'Open profile', on: () => go('profile', null) },
     { done: joined > 0, icon: <Compass size={18} />, title: 'Join your clubs', text: 'Browse clubs and communities. A blue tick means a college verified it.', act: 'Discover', on: () => go('discover', null) },
-    { done: false, icon: <CheckSquare size={18} />, title: 'Spin your task wheel', text: 'Swipe through what is on your plate and hand in work for points.', act: 'My tasks', on: () => go('mytasks', null) },
-    { done: false, icon: <Users size={18} />, title: 'Start something', text: 'Run a club? Create it and ask us to verify it with your college.', act: 'Create', on: () => window.dispatchEvent(new Event('dax:create')) },
+    { done: handedIn, icon: <CheckSquare size={18} />, title: 'Spin your task wheel', text: 'Swipe through what is on your plate and hand in work for points.', act: 'My tasks', on: () => go('mytasks', null) },
+    { done: runsClub, icon: <Users size={18} />, title: 'Start something', text: 'Run a club? Create it and ask us to verify it with your college.', act: 'Create', on: () => window.dispatchEvent(new Event('dax:create')) },
   ]
   return (
     <section className="welcome glass" id="welcome">

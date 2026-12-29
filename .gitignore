@@ -23,3 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 dist-single
+
+.env
+.env.*.local
+supabase/.temp
+supabase/.branches

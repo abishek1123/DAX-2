@@ -8,17 +8,40 @@ This branch is a working front-end prototype. It uses one glassmorphism design w
 
 ```bash
 npm install
-npm run dev          # http://localhost:5173
-npm run build        # normal build in dist/
-npm run build:single # one self-contained HTML file in dist-single/
+npm run dev          # offline demo with sample data (no .env.local)
+npm run build        # production build in dist/ (uses .env.production, so it talks to Supabase)
+npm run build:single # one self-contained HTML file in dist-single/ (always the offline demo)
 ```
 
-Demo accounts:
+Offline demo accounts: **aarav / demo1234** (club head) and **dax_team / admin1234** (dax team).
 
-- **aarav / demo1234**: head of VIT Robotics Club, so every permission is on.
-- **dax_team / admin1234**: the dax team. Sees the verification queue and approves or rejects clubs.
+## Backend (Supabase)
 
-Or register a new account.
+Everything lives in `supabase/migrations/` and is applied in order:
+
+| File | What it holds |
+| --- | --- |
+| `…0100_schema.sql` | Tables, constraints and indexes for every access path |
+| `…0200_rls.sql` | Explicit grants (auto-grant is off) and row-level security on every table |
+| `…0300_api.sql` | Server rules: join flow, invites, roles, task review and points, mentions, rate limits, read receipts, check-in, data export and account deletion |
+| `…0400_storage_realtime.sql` | File buckets (private club files, public club pictures) and realtime broadcast on private topics |
+
+The browser only ever holds the **publishable** key. Every permission is enforced in Postgres, so a modified client can't skip approval, see another club's chat or give itself points.
+
+Scaling choices that keep it on the free tier for a long time: per-row realtime goes through `realtime.broadcast_changes` on one topic per club and one per user (not Postgres Changes); counts (members, likes, comments, RSVPs, reads, points) are kept by triggers instead of counted on read; chat and posts page with keyset pagination; unread counts come from one RPC capped at 100; images are shrunk in the browser before upload.
+
+### Local backend and tests
+
+```bash
+npm run db:start     # needs Docker; starts Postgres, Auth, Storage and Realtime
+npm run db:reset     # re-applies every migration
+npm run test:db      # 22 API tests that sign in as real users and try to break the rules
+cp .env.example .env.local  # then paste the local publishable key from `npx supabase status`
+```
+
+### Hosting
+
+`vercel.json` serves the app as a single-page app (so links like `/c/<club>/tasks` work on refresh) with long caching for built assets. In Supabase, set **Authentication → URL configuration → Site URL** to the deployed address and add it to the redirect list.
 
 ## What works
 
@@ -36,16 +59,16 @@ Or register a new account.
 
 ## Not real yet
 
-- Data lives in the browser (localStorage) as sample data. Supabase replaces `src/core/store.ts` later; its actions map onto tables and RLS rules.
-- Passwords are hashed in the browser only for the mock. Real auth comes from Supabase.
-- Calls are UI only. Files (documents and task submissions) are capped at 700 KB each while they live in the browser.
+- Calls are hidden until Phase 2.
+- The offline demo keeps data in the browser and caps files at 700 KB. With the backend, files go to Supabase Storage (10 MB each).
 
 ## Code map
 
 - `src/core/`: types, sample data (`seed.ts`), the store with every action and permission check (`store.ts`), roles (`perms.ts`), theme prefs (`prefs.ts`).
+- `src/core/backend.ts`, `sync.ts`, `router.ts`: the Supabase client, loading/realtime/writes that keep the store in step with the server, and URL routing.
 - `src/auth/`: sign in, register, interests step, and the Saturn backdrop (`Backdrop.tsx`).
 - `src/app/`: the app shell and sidebar (`Shells.tsx`) and shared pieces (`common.tsx`).
 - `src/pages/`: every screen. `MyTasks.tsx` is the task wheel; `Review.tsx` is the dax team's verification queue.
 - `src/styles.css`: light and night colours as CSS variables, plus the glass components.
 
-Stack: React 19 + TypeScript + Vite, Zustand (with Immer), lucide-react icons.
+Stack: React 19 + TypeScript + Vite, Zustand (with Immer), lucide-react icons, Supabase (Postgres, Auth, Storage, Realtime).

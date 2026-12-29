@@ -21,7 +21,6 @@ export function defaultQuestions(kind: CommunityKind, skills?: string[]): JoinQu
     { id: 'q_branch', label: 'Branch / programme', kind: 'short', options: [], required: true, hint: 'e.g. B.Tech ECE' },
     { id: 'q_reg', label: 'Registration number', kind: 'short', options: [], required: true, hint: 'e.g. 22BEC1234' },
     { id: 'q_stay', label: 'Hosteller or day scholar?', kind: 'single', options: ['Hosteller', 'Day scholar'], required: true },
-    { id: 'q_room', label: 'Hostel block and room number', kind: 'short', options: [], required: false, hint: 'Hostellers only, e.g. Q-block 512' },
     { id: 'q_skills', label: 'Skills', kind: 'multi', options: skills ?? ['Programming', 'Design', 'Video editing', 'Photography', 'Writing', 'Public speaking', 'Event management', 'Marketing'], required: true },
     { id: 'q_free', label: 'When are you usually free?', kind: 'multi', options: ['Weekday mornings', 'Weekday evenings', 'Weekday nights', 'Saturday', 'Sunday'], required: true },
     { id: 'q_hours', label: 'Hours a week you can give the club', kind: 'number', options: [], required: false },

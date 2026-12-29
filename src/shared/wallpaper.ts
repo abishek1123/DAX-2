@@ -12,7 +12,7 @@ export const WALL_PRESETS: { id: string; label: string; css: string }[] = [
 /** CSS background for a wallpaper value. Falls back to a soft wash of the club colour. */
 export function wallpaperCss(w: string | null | undefined, color: string): string {
   if (w?.startsWith('p:')) return WALL_PRESETS.find((p) => 'p:' + p.id === w)?.css ?? fallback(color)
-  if (w?.startsWith('data:image/')) return `center / cover no-repeat url("${w}")`
+  if (w?.startsWith('data:image/') || w?.startsWith('https://') || w?.startsWith('http://')) return `center / cover no-repeat url("${w.replace(/"/g, '%22')}")`
   return fallback(color)
 }
 const fallback = (color: string) => `linear-gradient(135deg, color-mix(in srgb, ${color} 55%, transparent), color-mix(in srgb, ${color} 12%, transparent))`

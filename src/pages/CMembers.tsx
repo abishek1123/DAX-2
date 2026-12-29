@@ -1,9 +1,10 @@
-import { Check, ChevronDown, ClipboardList, Pencil, Search, UserMinus, UserPlus, X } from 'lucide-react'
+import { Check, CheckCheck, ChevronDown, ClipboardList, Copy, Download, Link2, Pencil, Search, Trash2, UserMinus, UserPlus, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Name, UserAvatar } from '../app/common'
 import { areFriends, can, isHead, roleOf, useCommunity, useStore } from '../core/store'
 import type { ID } from '../core/types'
-import { timeAgo } from '../core/util'
+import { copyText, download, timeAgo, toCsv } from '../core/util'
+import { inviteLink } from '../core/router'
 import { Confirm, Modal, toast } from '../shared/ui'
 import { Select } from '../shared/Select'
 import { AnswerChips, AnswerList, EditMyAnswers } from './JoinForm'
@@ -32,14 +33,9 @@ function MemberProfile({ userId, cid, onClose }: { userId: ID; cid: ID; onClose:
       <div className="row"><UserAvatar id={userId} size={56} /><div><h2><Name id={userId} cid={cid} showReal={false} /></h2><div className="faint">@{u.nickname} · <span style={{ color: role?.color }}>{role?.name}</span> · joined {timeAgo(m.joinedAt)}</div></div></div>
       {u.bio && <p>{u.bio}</p>}
       {u.interests.length > 0 && <div className="chips">{u.interests.map((i) => <span key={i} className="tag">{i}</span>)}</div>}
-      {head ? (
-        <div className="glass-soft" style={{ padding: 12, display: 'grid', gap: 4 }}>
-          <div className="section-title">Visible to heads only</div>
-          <div>Real name: <strong>{u.name}</strong></div>
-          <div className="muted">{[u.age && `${u.age} years`, u.gender, u.year, u.college].filter(Boolean).join(' · ') || 'No other details shared'}</div>
-          {u.languages.length > 0 && <div className="muted">Speaks {u.languages.join(', ')}</div>}
-        </div>
-      ) : <div className="faint">Real names and personal details are only shown to heads{u.privacy !== 'heads' ? ' and friends' : ''}.</div>}
+      {head && u.name && u.name !== u.nickname ? <div className="muted">Real name: <strong>{u.name}</strong></div>
+        : <div className="faint">Real names are only shown to heads{u.privacy !== 'heads' ? ' and friends' : ''}.</div>}
+      {u.languages.length > 0 && <div className="muted">Speaks {u.languages.join(', ')}</div>}
       {seesProfile && qs.length > 0 && (
         <div className="glass-soft member-profile" id="member-profile">
           <div className="spread">
@@ -66,6 +62,9 @@ export function CMembers() {
   const [sort, setSort] = useState<'group' | 'name' | 'new'>('group')
   const [skill, setSkill] = useState('')
   const [openReq, setOpenReq] = useState<ID | null>(null)
+  const [declining, setDeclining] = useState<ID | null>(null)
+  const [reason, setReason] = useState('')
+  const [bulk, setBulk] = useState(false)
   const skillQ = c?.questions?.find((q) => q.kind === 'multi' && /skill/i.test(q.label))
   const all = useMemo(() => (c ? s.memberships.filter((m) => m.communityId === c.id) : []), [c, s.memberships])
   const members = useMemo(() => {
@@ -79,25 +78,39 @@ export function CMembers() {
       .sort((a, b) => sort === 'new' ? b.joinedAt - a.joinedAt : sort === 'name' ? a.alias.localeCompare(b.alias) : rank(a.roleId) - rank(b.roleId) || a.alias.localeCompare(b.alias))
   }, [c, all, s.users, q, group, sort, skill, skillQ])
   if (!c) return null
-  const requests = s.joinRequests.filter((r) => r.communityId === c.id)
+  const requests = s.joinRequests.filter((r) => r.communityId === c.id && (r.status ?? 'pending') === 'pending')
   const canApprove = can(s, c.id, meId, 'approve_members')
   const canRemove = can(s, c.id, meId, 'remove_members')
   const canRoles = can(s, c.id, meId, 'manage_roles')
   const myRank = roleOf(s, c.id, meId)?.rank ?? 99
+  const exportCsv = () => {
+    const qs = canApprove ? c.questions ?? [] : []
+    const rows: (string | number)[][] = [['Nickname', 'Name', 'Role', 'Joined', 'Points', ...qs.map((x) => x.label)]]
+    for (const m of all) {
+      const u = s.users.find((x) => x.id === m.userId)
+      rows.push([m.alias, u?.name ?? '', c.roles.find((r) => r.id === m.roleId)?.name ?? '', new Date(m.joinedAt).toISOString().slice(0, 10), m.points ?? 0,
+        ...qs.map((x) => { const a = m.answers?.[x.id]; return Array.isArray(a) ? a.join('; ') : (a ?? '') })])
+    }
+    download(`${c.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-members.csv`, toCsv(rows), 'text/csv')
+  }
 
   return (
     <div className="page">
       <div className="page-head">
         <div><h1>Members</h1></div>
+        <div className="row">
+        {canApprove && <button className="btn" onClick={exportCsv} id="members-csv"><Download size={15} /> Export CSV</button>}
         <div className="search" style={{ display: 'block' }}>
           <Search size={17} />
           <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a member" aria-label="Find a member" />
+        </div>
         </div>
       </div>
 
       {canApprove && requests.length > 0 && (
         <section className="card glass" id="join-requests">
-          <div className="card-head"><h3>Join requests</h3><span className="tag warn">{requests.length} waiting</span></div>
+          <div className="card-head"><h3>Join requests</h3><span className="tag warn">{requests.length} waiting</span><span className="grow" />
+            {requests.length > 1 && <button className="btn sm" onClick={() => setBulk(true)} id="approve-all"><CheckCheck size={14} /> Approve all</button>}</div>
           <div className="list">
             {requests.map((r) => (
               <div key={r.id} className="req">
@@ -109,7 +122,7 @@ export function CMembers() {
                     <AnswerChips questions={c.questions ?? []} answers={r.answers} />
                   </div>
                   <button className="btn sm ghost" onClick={() => setOpenReq(openReq === r.id ? null : r.id)} aria-expanded={openReq === r.id} data-answers={r.id}>Answers <ChevronDown size={14} style={{ transform: openReq === r.id ? 'rotate(180deg)' : undefined, transition: 'transform .2s' }} /></button>
-                  <button className="btn sm" onClick={() => { s.declineRequest(r.id); toast('Request declined') }}><X size={14} /> Decline</button>
+                  <button className="btn sm" onClick={() => { setDeclining(r.id); setReason('') }}><X size={14} /> Decline</button>
                   <button className="btn sm primary" onClick={() => { s.approveRequest(r.id); toast('Approved and added as Member') }}><Check size={14} /> Approve</button>
                 </div>
                 {openReq === r.id && <div className="req-answers"><AnswerList questions={c.questions ?? []} answers={r.answers} /></div>}
@@ -186,9 +199,66 @@ export function CMembers() {
           </tbody>
         </table>
       </section>
+      {canApprove && <Invites cid={c.id} />}
+      {declining && (
+        <Modal title="Decline this request?" onClose={() => setDeclining(null)} footer={<><button className="btn" onClick={() => setDeclining(null)}>Cancel</button>
+          <button className="btn danger" id="decline-go" onClick={() => { s.declineRequest(declining, reason.trim()); setDeclining(null); toast('Request declined') }}>Decline</button></>}>
+          <p className="muted">They can apply again after a day. A short reason helps them, and only they see it.</p>
+          <input className="input" autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="Reason (optional), e.g. recruitment is closed until January" aria-label="Reason" />
+        </Modal>
+      )}
+      {bulk && <Confirm title={`Approve all ${requests.length} requests?`} body="Everyone waiting joins as Member." action="Approve all"
+        onYes={() => { for (const r of requests) s.approveRequest(r.id); toast(`${requests.length} people approved`) }} onClose={() => setBulk(false)} />}
       {view && <MemberProfile userId={view} cid={c.id} onClose={() => setView(null)} />}
       {removing && <Confirm title="Remove this member?" body={<>They lose access to {c.name} and are unassigned from its tasks. They can ask to join again.</>} action="Remove" danger
         onYes={() => { s.removeMember(c.id, removing); toast('Member removed') }} onClose={() => setRemoving(null)} />}
     </div>
+  )
+}
+
+/** Invite links: skip the approval step, but people still answer the join questions. */
+function Invites({ cid }: { cid: ID }) {
+  const invites = useStore((s) => s.invites)
+  const { createInvite, revokeInvite } = useStore.getState()
+  const [days, setDays] = useState('7')
+  const [max, setMax] = useState('')
+  const [busy, setBusy] = useState(false)
+  const now = Date.now()
+  const list = invites.filter((i) => i.communityId === cid && i.expiresAt > now && (i.maxUses == null || i.uses < i.maxUses))
+  const copy = async (code: string) => { const link = inviteLink(code); if (await copyText(link)) toast('Invite link copied'); else toast('Invite link: ' + link, 'info') }
+  const make = async () => {
+    setBusy(true)
+    const code = await createInvite(cid, Number(days), max.trim() ? Math.max(1, Math.floor(Number(max))) : null)
+    setBusy(false)
+    if (code) copy(code)
+  }
+  return (
+    <section className="card glass" id="invites">
+      <div className="card-head"><h3 className="row" style={{ gap: 8 }}><Link2 size={17} /> Invite links</h3></div>
+      <p className="faint">People with a link join without waiting for approval. They still answer your join questions, and a college email rule still applies.</p>
+      <div className="row wrap">
+        <label className="row" style={{ gap: 6 }}><span className="faint">Expires in</span>
+          <Select className="input sm" style={{ width: 'auto' }} value={days} onChange={(e) => setDays(e.target.value)} aria-label="Expires in">
+            <option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option>
+          </Select>
+        </label>
+        <label className="row" style={{ gap: 6 }}><span className="faint">Max uses</span>
+          <input className="input sm" style={{ width: 120 }} type="number" min={1} value={max} onChange={(e) => setMax(e.target.value)} placeholder="No limit" aria-label="Max uses" />
+        </label>
+        <button className="btn sm primary" onClick={make} disabled={busy} id="invite-create"><Link2 size={14} /> Create and copy link</button>
+      </div>
+      {list.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          {list.map((i) => (
+            <div key={i.code} className="invite-row">
+              <code style={{ fontWeight: 700 }}>{i.code}</code>
+              <span className="faint grow">{i.uses}{i.maxUses ? `/${i.maxUses}` : ''} used · expires {new Date(i.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+              <button className="btn sm" onClick={() => copy(i.code)}><Copy size={14} /> Copy</button>
+              <button className="icon-btn sm" onClick={() => { revokeInvite(i.code); toast('Invite revoked') }} aria-label={`Revoke ${i.code}`}><Trash2 size={14} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }

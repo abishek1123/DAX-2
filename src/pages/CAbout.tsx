@@ -1,6 +1,7 @@
 import { Activity, CalendarDays, CheckSquare, Copy, Crown, Layers, LogOut, Trophy, UserPlus, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { DomainBar, Name, UserAvatar, VerifyBadge } from '../app/common'
+import { REMOTE } from '../core/backend'
 import { can, levelOf, roleOf, useCommunity, useStore } from '../core/store'
 import type { ID } from '../core/types'
 import { dueLabel, eventWhen } from '../core/util'
@@ -27,7 +28,9 @@ export function CAbout() {
     const tasks = s.tasks.filter((t) => t.communityId === c.id && (!domain || t.domainId === domain.id))
     const taskIds = new Set(tasks.map((t) => t.id))
     const pts = new Map<ID, number>()
-    for (const a of s.awards) if (a.communityId === c.id && (!domain || taskIds.has(a.taskId))) pts.set(a.userId, (pts.get(a.userId) ?? 0) + a.points)
+    // with the backend the server keeps each member's club total; per-domain totals come from loaded awards
+    if (REMOTE && !domain) for (const m of allMembers) { if (m.points) pts.set(m.userId, m.points) }
+    else for (const a of s.awards) if (a.communityId === c.id && (!domain || taskIds.has(a.taskId))) pts.set(a.userId, (pts.get(a.userId) ?? 0) + a.points)
     const rank = (roleId: ID) => c.roles.find((r) => r.id === roleId)?.rank ?? 99
     return {
       allMembers,
@@ -41,12 +44,14 @@ export function CAbout() {
       board: [...pts.entries()].filter(([u]) => allMembers.some((m) => m.userId === u)).map(([userId, p]) => ({ userId, pts: p })).sort((a, b) => b.pts - a.pts).slice(0, 6),
       leads: (domain ? allMembers.filter((m) => rank(m.roleId) <= 1 || m.domainIds.includes(domain.id)) : allMembers).filter((m) => rank(m.roleId) <= 2).sort((a, b) => rank(a.roleId) - rank(b.roleId)).slice(0, 8),
       events: s.events.filter((e) => e.communityId === c.id && e.start > Date.now()).sort((a, b) => a.start - b.start),
-      requests: s.joinRequests.filter((r) => r.communityId === c.id).length,
+      requests: s.joinRequests.filter((r) => r.communityId === c.id && (r.status ?? 'pending') === 'pending').length,
     }
   }, [c, domain, s.memberships, s.tasks, s.awards, s.events, s.joinRequests, meId])
   if (!c || !data) return null
   const role = roleOf(s, c.id, meId)
   const canApprove = can(s, c.id, meId, 'approve_members')
+  const canInvite = canApprove
+  const go = s.go
   const roleName = (id: ID) => c.roles.find((r) => r.id === data.allMembers.find((m) => m.userId === id)?.roleId)
 
   return (
@@ -61,9 +66,9 @@ export function CAbout() {
           </div>
         </div>
         <div className="row wrap ov-actions">
-          <button className="btn sm" onClick={() => { try { navigator.clipboard.writeText(c.inviteCode).then(() => toast('Invite code copied'), () => toast('Invite code: ' + c.inviteCode, 'info')) } catch { toast('Invite code: ' + c.inviteCode, 'info') } }}>
-            <Copy size={14} /> Invite code {c.inviteCode}
-          </button>
+          {canInvite && <button className="btn sm" onClick={() => { go('c:members', c.id); setTimeout(() => document.getElementById('invites')?.scrollIntoView({ behavior: 'smooth' }), 150) }}>
+            <Copy size={14} /> Invite people
+          </button>}
           <button className="btn sm" onClick={() => setLeaving(true)}><LogOut size={14} /> Leave</button>
         </div>
       </section>

@@ -1,7 +1,9 @@
 import { ArrowRight, Check, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { allInterests, LANGUAGES } from '../core/seed'
+import { REMOTE } from '../core/backend'
 import { useMe, useStore } from '../core/store'
+import { nickOk } from '../core/util'
 import { AuthFrame } from './Login'
 
 export function Onboarding() {
@@ -14,6 +16,15 @@ export function Onboarding() {
   const [langInput, setLangInput] = useState('')
   const [bio, setBio] = useState('')
   const [err, setErr] = useState('')
+  const [nick, setNick] = useState(me?.nickname ?? '')
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    if (REMOTE && !nickOk(nick.trim())) return setErr('Nickname: 3 to 20 letters, numbers, dots or underscores.')
+    setBusy(true)
+    const r = await finish({ interests: likes, languages: langs, bio: bio.trim(), nickname: REMOTE && nick.trim() !== me?.nickname ? nick.trim() : undefined })
+    setBusy(false)
+    if (!r.ok) setErr(r.error)
+  }
 
   const toggle = (list: string[], set: (v: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const addLang = () => {
@@ -24,7 +35,7 @@ export function Onboarding() {
   const done = () => {
     if (likes.length === 0) return setErr('Pick at least one thing you like, so we can suggest communities.')
     if (langs.length === 0) return setErr('Add at least one language you speak.')
-    finish({ interests: likes, languages: langs, bio: bio.trim() })
+    void submit()
   }
 
   return (
@@ -32,13 +43,19 @@ export function Onboarding() {
       <div className="auth-card glass">
         <div className="spread">
           <span className="faint">Step 2 of 2</span>
-          <button type="button" className="btn ghost sm" onClick={() => finish({ interests: likes, languages: langs, bio: bio.trim() })}>Skip for now</button>
+          <button type="button" className="btn ghost sm" onClick={() => void submit()} disabled={busy}>Skip for now</button>
         </div>
         <div className="steps"><i className="on" /><i className="on" /></div>
         <div>
           <h1 style={{ fontSize: 30 }}>What do you like, {me?.nickname}?</h1>
           <p className="muted" style={{ marginTop: 6 }}>Pick as many as you want. We use this to suggest clubs and communities once you are in.</p>
         </div>
+        {REMOTE && (
+          <label className="field"><span>Your nickname</span>
+            <input id="ob-nick" className="input" value={nick} onChange={(e) => { setNick(e.target.value); setErr('') }} placeholder="e.g. byte_aarav" maxLength={20} />
+            <small className="faint">This is what people see. You can change it later in Profile.</small>
+          </label>
+        )}
         <div className="chips" role="group" aria-label="Things you like">
           {topics.map((i) => (
             <button key={i} type="button" className={'chip' + (likes.includes(i) ? ' on' : '')} aria-pressed={likes.includes(i)} onClick={() => { toggle(likes, setLikes, i); setErr('') }}>
@@ -65,7 +82,7 @@ export function Onboarding() {
         {err && <div className="err" role="alert">{err}</div>}
         <div className="spread">
           <span />
-          <button type="button" id="ob-next" className="btn primary" onClick={done}>Finish and enter dax <ArrowRight size={16} /></button>
+          <button type="button" id="ob-next" className="btn primary" onClick={done} disabled={busy}>Finish and enter dax <ArrowRight size={16} /></button>
         </div>
       </div>
     </AuthFrame>

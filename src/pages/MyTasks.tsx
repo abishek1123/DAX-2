@@ -52,7 +52,8 @@ export function MyTasks() {
     }
   }, [mine])
   const list = groups[filter]
-  const pts = useMemo(() => (me ? pointsOf({ awards } as Parameters<typeof pointsOf>[0], me.id) : 0), [awards, me])
+  const memberships = useStore((s) => s.memberships)
+  const pts = useMemo(() => (me ? pointsOf({ awards, memberships }, me.id) : 0), [awards, memberships, me])
   const lvl = levelOf(pts)
   const open$ = groups.open.reduce((n, t) => n + t.points, 0)
 
